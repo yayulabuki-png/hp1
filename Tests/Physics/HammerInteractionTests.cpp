@@ -589,6 +589,10 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
     if (!diagnosticCoupler.isPrepared() || !runtimeCoupler.isPrepared()) {
         return;
     }
+    expect(!diagnosticCoupler.usesEquivalentStringFastPath(),
+           "energy-diagnostic reference retains independent string transitions");
+    expect(runtimeCoupler.usesEquivalentStringFastPath(),
+           "identical runtime unison strings select the representative-state path");
 
     expect(diagnosticCoupler.trigger(0.15) == SharedHammerError::None &&
                runtimeCoupler.trigger(0.15) == SharedHammerError::None,
@@ -647,8 +651,71 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
                 diagnosticFixture.models[index].getObservationVelocityMPerSecond(),
                 1.0e-14,
                 "disabling diagnostics preserves string velocity");
+            if (index > 0U) {
+                expect(runtimeFixture.models[index].hasSamePreparedConfigurationAndState(
+                           runtimeFixture.models[0]),
+                       "representative modal state remains synchronized across unison strings");
+            }
         }
     }
+}
+
+void testEquivalentCourseFastPathRejectsMismatchedStateOrFelt() {
+    using physical_piano::physics::hammer::SharedHammerError;
+    using physical_piano::physics::hammer::SharedHammerUnisonCoupler;
+
+    auto stateFixture = makeThreeStringFixture();
+    stateFixture.rebindPointers();
+    expect(stateFixture.valid, "state-mismatch fixture prepares");
+    if (!stateFixture.valid) {
+        return;
+    }
+    expect(stateFixture.models[1].hasSamePreparedConfigurationAndState(
+               stateFixture.models[0]),
+           "nominally identical strings begin with matching modal states");
+    const auto changedState = stateFixture.models[1].processSample(0.25F);
+    expect(static_cast<bool>(changedState),
+           "one string accepts a perturbing force for the mismatch test");
+    expect(!stateFixture.models[1].hasSamePreparedConfigurationAndState(
+               stateFixture.models[0]),
+           "different modal history prevents equivalence certification");
+
+    SharedHammerUnisonCoupler stateMismatchCoupler;
+    expect(stateMismatchCoupler.prepare(
+               0.010F, stateFixture.crownRadiusM,
+               std::span<const float>(stateFixture.compressionScalesM.data(), 3U),
+               std::span<physical_piano::physics::string::StringModalModel* const>(
+                   stateFixture.pointers.data(), 3U),
+               std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
+                   stateFixture.felt.data(), 3U), false) == SharedHammerError::None,
+           "coupler accepts a course whose strings have different modal histories");
+    expect(!stateMismatchCoupler.usesEquivalentStringFastPath(),
+           "a state mismatch safely selects independent string processing");
+
+    expect(stateFixture.models[1].copyStateFrom(stateFixture.models[0]),
+           "checked state synchronization accepts an exactly matching configuration");
+    expect(stateFixture.models[1].hasSamePreparedConfigurationAndState(
+               stateFixture.models[0]),
+           "checked state synchronization restores exact modal equivalence");
+
+    auto feltFixture = makeThreeStringFixture();
+    feltFixture.rebindPointers();
+    expect(feltFixture.valid, "felt-mismatch fixture prepares");
+    if (!feltFixture.valid) {
+        return;
+    }
+    feltFixture.felt[1].forceScaleN += 1.0;
+    SharedHammerUnisonCoupler feltMismatchCoupler;
+    expect(feltMismatchCoupler.prepare(
+               0.010F, feltFixture.crownRadiusM,
+               std::span<const float>(feltFixture.compressionScalesM.data(), 3U),
+               std::span<physical_piano::physics::string::StringModalModel* const>(
+                   feltFixture.pointers.data(), 3U),
+               std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
+                   feltFixture.felt.data(), 3U), false) == SharedHammerError::None,
+           "coupler accepts individually calibrated felt configurations");
+    expect(!feltMismatchCoupler.usesEquivalentStringFastPath(),
+           "different per-string felt calibration prevents aggregation");
 }
 
 void testSharedHammerRejectsInvalidConfiguration() {
@@ -735,6 +802,7 @@ int main() {
     testStulovInvalidInputsAndMemoryReset();
     testOneHammerCouplesThreeIndependentStrings();
     testRuntimePathSkipsDiagnosticsWithoutChangingDynamics();
+    testEquivalentCourseFastPathRejectsMismatchedStateOrFelt();
     testSharedHammerRejectsInvalidConfiguration();
 
     if (failures != 0) {
