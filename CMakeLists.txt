@@ -74,8 +74,6 @@ if(PHYSICAL_PIANO_BUILD_PLUGIN)
         COPY_PLUGIN_AFTER_BUILD FALSE
     )
 
-    juce_generate_juce_header(PhysicalPiano)
-
     target_sources(PhysicalPiano
         PRIVATE
             Source/Plugin/PluginProcessor.cpp
@@ -100,4 +98,6 @@ if(PHYSICAL_PIANO_BUILD_PLUGIN)
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags
     )
+
+    juce_generate_juce_header(PhysicalPiano)
 endif()
