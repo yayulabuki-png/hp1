@@ -326,7 +326,7 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
             return {SharedHammerError::StringModelFailure};
         }
         for (std::size_t index = 1U; index < stringCount_; ++index) {
-            if (!strings_[index]->copyStateFrom(*strings_[0])) {
+            if (!strings_[index]->copyStateFromKnownEquivalent(*strings_[0])) {
                 active_ = false;
                 return {SharedHammerError::StringModelFailure};
             }
