@@ -270,6 +270,24 @@ double StringModalModel::getStoredEnergyJ() const noexcept {
     return calculateStoredEnergyJ();
 }
 
+double StringModalModel::getObservationDisplacementM() const noexcept {
+    double displacement = 0.0;
+    for (std::size_t index = 0U; index < activeModeCount_; ++index) {
+        displacement += modes_[index].observationShape *
+                        modes_[index].displacementM;
+    }
+    return displacement;
+}
+
+double StringModalModel::getObservationVelocityMPerSecond() const noexcept {
+    double velocity = 0.0;
+    for (std::size_t index = 0U; index < activeModeCount_; ++index) {
+        velocity += modes_[index].observationShape *
+                    modes_[index].velocityMPerSecond;
+    }
+    return velocity;
+}
+
 bool StringModalModel::isPrepared() const noexcept {
     return prepared_;
 }
