@@ -1,4 +1,5 @@
 #include "../../Source/Calibration/PianoScale.h"
+#include "../../Source/Physics/String/InharmonicityModel.h"
 #include "../../Source/Physics/String/StringModalModel.h"
 
 #include <algorithm>
@@ -179,6 +180,63 @@ void testExcitationAndFreeDecayEnergy() {
                "reset clears all modal displacement and velocity");
 }
 
+void testCriticalAndOverdampedTransitions() {
+    using physical_piano::physics::string::InharmonicityModel;
+    using physical_piano::physics::string::StringModalModel;
+
+    const auto parameters = makeA0();
+    const auto flexuralFundamental =
+        InharmonicityModel::calculateFlexuralFundamentalHz(
+            parameters.speakingLengthM,
+            parameters.tensionN,
+            parameters.linearDensityKgPerM);
+    expect(static_cast<bool>(flexuralFundamental),
+           "flexural fundamental is available for damping-regime setup");
+    if (!flexuralFundamental) {
+        return;
+    }
+
+    constexpr double inharmonicityB = 0.000639;
+    constexpr double twoPi = 6.283185307179586476925286766559;
+    const double firstModeHz =
+        flexuralFundamental.value * std::sqrt(1.0 + inharmonicityB);
+    const double firstModeAngularFrequency = twoPi * firstModeHz;
+
+    for (const double dampingMultiplier : {1.0, 4.0}) {
+        auto configuration = makeConfiguration(48000.0);
+        configuration.requestedModeCount = 1U;
+        configuration.inharmonicityB = inharmonicityB;
+        configuration.sigma0PerSecond =
+            dampingMultiplier * firstModeAngularFrequency;
+        configuration.sigma1M2PerSecond = 0.0;
+
+        StringModalModel model;
+        const auto error = model.prepare(parameters, configuration);
+        expect(error == physical_piano::physics::string::StringModalError::None,
+               "critical or overdamped one-mode configuration prepares");
+        if (error != physical_piano::physics::string::StringModalError::None) {
+            continue;
+        }
+
+        auto sample = model.processSample(200.0);
+        expect(static_cast<bool>(sample) && sample.storedEnergyJ > 0.0,
+               "critical or overdamped mode accepts finite excitation");
+
+        double previousEnergy = sample.storedEnergyJ;
+        for (int index = 0; index < 3000; ++index) {
+            sample = model.processSample(0.0);
+            expect(static_cast<bool>(sample),
+                   "critical or overdamped state advances without failure");
+            expect(sample.storedEnergyJ <= previousEnergy +
+                       std::max(1.0e-18, previousEnergy * 1.0e-10),
+                   "critical or overdamped free response dissipates energy");
+            previousEnergy = sample.storedEnergyJ;
+        }
+        expect(model.isFinite(),
+               "critical or overdamped modal state remains finite");
+    }
+}
+
 void testAll88KeyReferenceProfileCanBePrepared() {
     using physical_piano::calibration::PianoScale;
     using physical_piano::physics::string::StringModalModel;
@@ -268,6 +326,7 @@ int main() {
     testAllSupportedSampleRates();
     testModeFrequencyMatchesStiffStringEquation();
     testExcitationAndFreeDecayEnergy();
+    testCriticalAndOverdampedTransitions();
     testAll88KeyReferenceProfileCanBePrepared();
     testInvalidConfigurationAndForceAreRejected();
 
