@@ -40,7 +40,7 @@ void PhysicalPianoAudioProcessorEditor::paint(juce::Graphics& graphics) {
     graphics.fillRoundedRectangle(getLocalBounds().toFloat().reduced(16.0f), 5.0f);
 }
 void PhysicalPianoAudioProcessorEditor::resized() {
-    const auto area = getLocalBounds().reduced(28);
+    auto area = getLocalBounds().reduced(28);
     statusLabel_.setBounds(area.removeFromTop(170));
     auto controls = area.removeFromTop(44);
     controls.reduce(16, 0);
