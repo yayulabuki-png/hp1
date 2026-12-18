@@ -74,6 +74,10 @@ void testSelectablePolyphonyAndVoiceStealing() {
                "additional note steals the oldest voice");
         expect(engine.getActiveVoiceCount() == capacity,
                "voice stealing never exceeds selected capacity");
+        for (int sample = 0; sample < 128; ++sample)
+            expect(std::isfinite(engine.processSample()),
+                   "selected polyphony produces finite samples under load");
+        expect(engine.isFinite(), "all active voices remain finite under load");
         expect(engine.setPolyphony(64U), "capacity can be reduced at a block boundary");
         expect(engine.getPolyphony() == 64U,
                "reduced capacity is active immediately");
@@ -90,7 +94,9 @@ void testInvalidMidiInputsAreRejected() {
            "note-on before preparation is rejected");
     expect(engine.prepare(192000.0, 64U, 64U) == PianoVoiceEngineError::None,
            "voice engine prepares at 192 kHz");
-    expect(engine.prepare(48000.0, 16U, 96U) == PianoVoiceEngineError::InvalidPolyphony,
+    PianoVoiceEngine invalidPolyphonyEngine;
+    expect(invalidPolyphonyEngine.prepare(48000.0, 16U, 96U) ==
+               PianoVoiceEngineError::InvalidPolyphony,
            "unsupported polyphony is rejected during preparation");
     expect(engine.noteOn(20, 100) == PianoVoiceEngineError::InvalidMidiNote,
            "notes below piano range are rejected");
