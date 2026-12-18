@@ -658,6 +658,63 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
             }
         }
     }
+
+    if (!diagnosticCoupler.isActive() && !runtimeCoupler.isActive()) {
+        constexpr float damperScale = 0.9995F;
+        for (int sampleIndex = 0; sampleIndex < 256; ++sampleIndex) {
+            float diagnosticVelocity = 0.0F;
+            bool diagnosticOk = true;
+            for (auto& model : diagnosticFixture.models) {
+                const auto sample = model.processSample(0.0F, 0.0F, false, false);
+                if (!sample) {
+                    diagnosticOk = false;
+                    break;
+                }
+                diagnosticVelocity += sample.velocityMPerSecond;
+                if (model.scaleState(damperScale) !=
+                    physical_piano::physics::string::StringModalError::None) {
+                    diagnosticOk = false;
+                    break;
+                }
+            }
+
+            const auto representative = runtimeFixture.models[0].processSample(
+                0.0F, 0.0F, false, false);
+            bool runtimeOk = static_cast<bool>(representative);
+            if (runtimeOk) {
+                float runtimeVelocity = 0.0F;
+                for (std::size_t index = 0U; index < runtimeFixture.models.size(); ++index) {
+                    runtimeVelocity += representative.velocityMPerSecond;
+                    if (index > 0U &&
+                        !runtimeFixture.models[index].copyStateFromKnownEquivalent(
+                            runtimeFixture.models[0])) {
+                        runtimeOk = false;
+                        break;
+                    }
+                }
+                if (runtimeOk) {
+                    runtimeOk = runtimeFixture.models[0].scaleState(damperScale) ==
+                        physical_piano::physics::string::StringModalError::None;
+                    for (std::size_t index = 1U;
+                         runtimeOk && index < runtimeFixture.models.size(); ++index) {
+                        runtimeOk = runtimeFixture.models[index].copyStateFromKnownEquivalent(
+                            runtimeFixture.models[0]);
+                    }
+                }
+                diagnosticVelocity *= damperScale;
+                runtimeVelocity *= damperScale;
+                expectNear(runtimeVelocity, diagnosticVelocity, 1.0e-14,
+                           "representative free ringing and damper decay preserve the course output");
+            }
+            expect(diagnosticOk && runtimeOk,
+                   "free-ringing and damper state updates remain valid");
+            for (std::size_t index = 1U; index < runtimeFixture.models.size(); ++index) {
+                expect(runtimeFixture.models[index].hasSamePreparedConfigurationAndState(
+                           runtimeFixture.models[0]),
+                       "free-ringing damper decay keeps equivalent modal states synchronized");
+            }
+        }
+    }
 }
 
 void testEquivalentCourseFastPathRejectsMismatchedStateOrFelt() {
