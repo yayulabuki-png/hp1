@@ -78,6 +78,9 @@ public:
 
     [[nodiscard]] bool isPrepared() const noexcept;
     [[nodiscard]] bool isActive() const noexcept;
+    // True only when all unison strings are exactly equivalent and the
+    // runtime (diagnostic-free) path can advance one representative.
+    [[nodiscard]] bool usesEquivalentStringFastPath() const noexcept;
     [[nodiscard]] std::size_t getStringCount() const noexcept;
     [[nodiscard]] float getHammerPositionM() const noexcept;
     [[nodiscard]] float getHammerVelocityMPerSecond() const noexcept;
@@ -111,6 +114,7 @@ private:
     bool prepared_{};
     bool active_{};
     bool energyDiagnosticsEnabled_{true};
+    bool equivalentStringFastPath_{};
 };
 
 } // namespace physical_piano::physics::hammer
