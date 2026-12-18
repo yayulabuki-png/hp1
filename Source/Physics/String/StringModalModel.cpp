@@ -553,20 +553,50 @@ StringModalSample StringModalModel::processSample(
     StringModalSample result;
     result.activeModeCount = activeModeCount_;
 
-    for (std::size_t index = 0U; index < activeModeCount_; ++index) {
+    std::size_t firstScalarObservationMode = 0U;
+    if (avx2Enabled_ && vectorModeCount >= 8U) {
+        const bool reduced = fmaEnabled_
+            ? detail::reduceModalObservationsAVX2FMA(
+                  vectorModeCount, observationShape_.data(),
+                  displacementM_.data(), velocityMPerSecond_.data(),
+                  result.displacementM, result.velocityMPerSecond)
+            : detail::reduceModalObservationsAVX2(
+                  vectorModeCount, observationShape_.data(),
+                  displacementM_.data(), velocityMPerSecond_.data(),
+                  result.displacementM, result.velocityMPerSecond);
+        if (!reduced) {
+            reset();
+            return {StringModalError::NumericalFailure};
+        }
+        firstScalarObservationMode = vectorModeCount;
+    }
+
+    // Only the non-vector tail contributes to the observation sums on an
+    // AVX2 path. The full diagnostic/force-point pass is cold in the runtime
+    // voice path and remains scalar to keep the vector kernel narrowly scoped.
+    for (std::size_t index = firstScalarObservationMode;
+         index < activeModeCount_;
+         ++index) {
         const float displacement = displacementM_[index];
         const float velocity = velocityMPerSecond_[index];
         result.displacementM += observationShape_[index] * displacement;
         result.velocityMPerSecond += observationShape_[index] * velocity;
-        if (includeForcePointVelocity) {
-            result.forcePointVelocityMPerSecond +=
-                forceProjection_[index] * velocity;
-        }
-        if (includeEnergyDiagnostics) {
-            result.storedEnergyJ +=
-                0.5F * modalMassKg_ *
-                (velocity * velocity +
-                 angularFrequencySquared_[index] * displacement * displacement);
+    }
+
+    if (includeForcePointVelocity || includeEnergyDiagnostics) {
+        for (std::size_t index = 0U; index < activeModeCount_; ++index) {
+            const float displacement = displacementM_[index];
+            const float velocity = velocityMPerSecond_[index];
+            if (includeForcePointVelocity) {
+                result.forcePointVelocityMPerSecond +=
+                    forceProjection_[index] * velocity;
+            }
+            if (includeEnergyDiagnostics) {
+                result.storedEnergyJ +=
+                    0.5F * modalMassKg_ *
+                    (velocity * velocity +
+                     angularFrequencySquared_[index] * displacement * displacement);
+            }
         }
     }
 
