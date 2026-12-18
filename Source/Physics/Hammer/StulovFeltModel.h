@@ -42,6 +42,7 @@ public:
         const StulovFeltConfiguration& configuration) noexcept;
 
     void reset() noexcept;
+    void resetState() noexcept;
 
     // Evaluates F0 * max(0, u^p - epsilon*z) without changing memory state.
     [[nodiscard]] StulovFeltEvaluation evaluate(
