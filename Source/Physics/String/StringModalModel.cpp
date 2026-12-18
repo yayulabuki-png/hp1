@@ -664,6 +664,51 @@ float StringModalModel::getObservationVelocityMPerSecond() const noexcept {
     return observationVelocityMPerSecond_;
 }
 
+bool StringModalModel::hasSamePreparedConfiguration(
+    const StringModalModel& other) const noexcept {
+    return prepared_ && other.prepared_ &&
+        activeModeCount_ == other.activeModeCount_ &&
+        sampleRateHz_ == other.sampleRateHz_ &&
+        modalMassKg_ == other.modalMassKg_ &&
+        speakingLengthM_ == other.speakingLengthM_ &&
+        forcePositionM_ == other.forcePositionM_ &&
+        avx2Enabled_ == other.avx2Enabled_ &&
+        fmaEnabled_ == other.fmaEnabled_ &&
+        angularFrequencySquared_ == other.angularFrequencySquared_ &&
+        inverseModalMassOmegaSquared_ == other.inverseModalMassOmegaSquared_ &&
+        dampingPerSecond_ == other.dampingPerSecond_ &&
+        transitionCosine_ == other.transitionCosine_ &&
+        transitionSineOverFrequency_ == other.transitionSineOverFrequency_ &&
+        forceShape_ == other.forceShape_ &&
+        observationShape_ == other.observationShape_ &&
+        frequencyHz_ == other.frequencyHz_ &&
+        waveNumberRadPerM_ == other.waveNumberRadPerM_;
+}
+
+bool StringModalModel::hasSamePreparedConfigurationAndState(
+    const StringModalModel& other) const noexcept {
+    return hasSamePreparedConfiguration(other) &&
+        displacementM_ == other.displacementM_ &&
+        velocityMPerSecond_ == other.velocityMPerSecond_ &&
+        observationDisplacementM_ == other.observationDisplacementM_ &&
+        observationVelocityMPerSecond_ == other.observationVelocityMPerSecond_;
+}
+
+bool StringModalModel::copyStateFrom(
+    const StringModalModel& source) noexcept {
+    if (this == &source) {
+        return prepared_;
+    }
+    if (!hasSamePreparedConfiguration(source)) {
+        return false;
+    }
+    displacementM_ = source.displacementM_;
+    velocityMPerSecond_ = source.velocityMPerSecond_;
+    observationDisplacementM_ = source.observationDisplacementM_;
+    observationVelocityMPerSecond_ = source.observationVelocityMPerSecond_;
+    return true;
+}
+
 bool StringModalModel::isPrepared() const noexcept {
     return prepared_;
 }
