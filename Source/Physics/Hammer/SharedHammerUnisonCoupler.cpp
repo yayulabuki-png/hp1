@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace physical_piano::physics::hammer {
 namespace {
@@ -82,11 +83,7 @@ SharedHammerError SharedHammerUnisonCoupler::trigger(
     }
 
     for (std::size_t index = 0U; index < stringCount_; ++index) {
-        feltModels_[index].reset();
-        const auto error = feltModels_[index].prepare(
-            feltModels_[index].isPrepared()
-                ? StulovFeltConfiguration{} : StulovFeltConfiguration{});
-        static_cast<void>(error);
+        feltModels_[index].resetState();
     }
 
     hammerPositionM_ = 0.0;
@@ -237,6 +234,9 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
     result.totalContactForceN = totalForce;
     result.storedMechanicalEnergyJ = calculateStoredMechanicalEnergyJ();
     result.dissipatedEnergyJ = dissipatedEnergyJ_;
+    result.energyBalanceResidualJ =
+        initialHammerKineticEnergyJ_ -
+        (result.storedMechanicalEnergyJ + dissipatedEnergyJ_);
     result.stringCount = stringCount_;
     result.activeContactCount = activeContacts;
     result.stringContactForcesN = forceN;
@@ -278,7 +278,7 @@ bool SharedHammerUnisonCoupler::isFinite() const noexcept {
     if (!prepared_ || !positiveFinite(hammerMassKg_) ||
         !positiveFinite(compressionScaleM_) ||
         !positiveFinite(sampleRateHz_) ||
-        !nonNegativeFinite(hammerPositionM_ < 0.0 ? 0.0 : hammerPositionM_) ||
+        !std::isfinite(hammerPositionM_) ||
         !std::isfinite(hammerVelocityMPerSecond_) ||
         !nonNegativeFinite(dissipatedEnergyJ_) ||
         stringCount_ == 0U || stringCount_ > maximumStringsPerCourse) {
