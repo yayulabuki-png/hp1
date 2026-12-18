@@ -129,6 +129,32 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
             return SharedHammerError::InvalidCompressionScale;
         }
     }
+
+    // The shortcut is deliberately conservative: only exact, zero-state
+    // duplicates with identical felt/contact parameters may share one
+    // modal transition. Any measured detuning or differing setup falls
+    // back to the independent-string implementation.
+    equivalentStringFastPath_ = !energyDiagnosticsEnabled_ && stringCount_ > 1U;
+    const auto sameFeltConfiguration = [](
+        const StulovFeltConfiguration& left,
+        const StulovFeltConfiguration& right) noexcept {
+        return left.forceScaleN == right.forceScaleN &&
+            left.compressionExponent == right.compressionExponent &&
+            left.relaxationTimeSeconds == right.relaxationTimeSeconds &&
+            left.hysteresisRatio == right.hysteresisRatio &&
+            left.compressionPowerTable == right.compressionPowerTable;
+    };
+    if (equivalentStringFastPath_) {
+        for (std::size_t index = 1U; index < stringCount_; ++index) {
+            if (compressionScalesM_[index] != compressionScalesM_[0] ||
+                !strings_[index]->hasSamePreparedConfigurationAndState(*strings_[0]) ||
+                !sameFeltConfiguration(feltConfigurations[index], feltConfigurations[0])) {
+                equivalentStringFastPath_ = false;
+                break;
+            }
+        }
+    }
+
     prepared_ = true;
     active_ = false;
     energyDiagnosticsEnabled_ = enableEnergyDiagnostics;
@@ -218,6 +244,7 @@ void SharedHammerUnisonCoupler::reset() noexcept {
     prepared_ = false;
     active_ = false;
     energyDiagnosticsEnabled_ = true;
+    equivalentStringFastPath_ = false;
 }
 
 SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
@@ -291,15 +318,31 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
         return {SharedHammerError::NumericalFailure};
     }
 
-    for (std::size_t index = 0U; index < stringCount_; ++index) {
-        stringSamples[index] = strings_[index]->processSample(
-            forceN[index],
-            contactHalfWidthsM[index],
-            energyDiagnosticsEnabled_,
-            energyDiagnosticsEnabled_);
-        if (!stringSamples[index]) {
+    if (equivalentStringFastPath_) {
+        stringSamples[0] = strings_[0]->processSample(
+            forceN[0], contactHalfWidthsM[0], false, false);
+        if (!stringSamples[0]) {
             active_ = false;
             return {SharedHammerError::StringModelFailure};
+        }
+        for (std::size_t index = 1U; index < stringCount_; ++index) {
+            if (!strings_[index]->copyStateFrom(*strings_[0])) {
+                active_ = false;
+                return {SharedHammerError::StringModelFailure};
+            }
+            stringSamples[index] = stringSamples[0];
+        }
+    } else {
+        for (std::size_t index = 0U; index < stringCount_; ++index) {
+            stringSamples[index] = strings_[index]->processSample(
+                forceN[index],
+                contactHalfWidthsM[index],
+                energyDiagnosticsEnabled_,
+                energyDiagnosticsEnabled_);
+            if (!stringSamples[index]) {
+                active_ = false;
+                return {SharedHammerError::StringModelFailure};
+            }
         }
     }
 
@@ -420,6 +463,10 @@ bool SharedHammerUnisonCoupler::isPrepared() const noexcept {
 
 bool SharedHammerUnisonCoupler::isActive() const noexcept {
     return active_;
+}
+
+bool SharedHammerUnisonCoupler::usesEquivalentStringFastPath() const noexcept {
+    return prepared_ && equivalentStringFastPath_;
 }
 
 std::size_t SharedHammerUnisonCoupler::getStringCount() const noexcept {
