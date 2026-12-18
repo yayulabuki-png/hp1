@@ -69,6 +69,8 @@ public:
     [[nodiscard]] double getModeFrequencyHz(std::size_t zeroBasedMode) const noexcept;
     [[nodiscard]] double getModeDampingPerSecond(std::size_t zeroBasedMode) const noexcept;
     [[nodiscard]] double getStoredEnergyJ() const noexcept;
+    [[nodiscard]] double getObservationDisplacementM() const noexcept;
+    [[nodiscard]] double getObservationVelocityMPerSecond() const noexcept;
     [[nodiscard]] bool isPrepared() const noexcept;
     [[nodiscard]] bool isFinite() const noexcept;
 
