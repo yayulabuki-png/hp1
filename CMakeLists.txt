@@ -1,0 +1,101 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(PhysicalPiano
+    VERSION 0.1.0
+    DESCRIPTION "FP64 physical-modeling piano instrument"
+    LANGUAGES C CXX
+)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(PHYSICAL_PIANO_BUILD_PLUGIN "Build JUCE Standalone and VST3 targets" ON)
+option(PHYSICAL_PIANO_BUILD_TESTS "Build headless physical-model tests" ON)
+
+if(MSVC)
+    add_compile_options(/W4 /permissive- /Zc:__cplusplus)
+endif()
+
+add_library(PhysicalPianoCore STATIC
+    Source/Calibration/PianoScale.cpp
+    Source/Physics/String/StringPhysicalParameters.cpp
+    Source/Physics/String/InharmonicityModel.cpp
+)
+
+target_include_directories(PhysicalPianoCore
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source
+)
+
+target_compile_features(PhysicalPianoCore PUBLIC cxx_std_20)
+
+if(MSVC)
+    target_compile_options(PhysicalPianoCore PRIVATE /W4 /permissive- /Zc:__cplusplus)
+endif()
+
+if(PHYSICAL_PIANO_BUILD_TESTS)
+    include(CTest)
+    enable_testing()
+    add_subdirectory(Tests)
+endif()
+
+if(PHYSICAL_PIANO_BUILD_PLUGIN)
+    include(FetchContent)
+
+    set(JUCE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(JUCE_BUILD_EXTRAS OFF CACHE BOOL "" FORCE)
+
+    FetchContent_Declare(
+        JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 9.0.7
+        GIT_SHALLOW TRUE
+        GIT_PROGRESS TRUE
+    )
+
+    FetchContent_MakeAvailable(JUCE)
+
+    juce_add_plugin(PhysicalPiano
+        COMPANY_NAME "Physical Piano Project"
+        BUNDLE_ID com.physicalpiano.instrument
+        PLUGIN_MANUFACTURER_CODE PhPy
+        PLUGIN_CODE Pp01
+        PRODUCT_NAME "Physical Piano"
+        PLUGIN_NAME "Physical Piano"
+        DESCRIPTION "FP64 physically modelled piano instrument"
+        VERSION 0.1.0
+        FORMATS VST3 Standalone
+        IS_SYNTH TRUE
+        NEEDS_MIDI_INPUT TRUE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+        COPY_PLUGIN_AFTER_BUILD FALSE
+    )
+
+    target_sources(PhysicalPiano
+        PRIVATE
+            Source/Plugin/PluginProcessor.cpp
+            Source/Plugin/PluginEditor.cpp
+            Source/Plugin/PluginProcessor.h
+            Source/Plugin/PluginEditor.h
+    )
+
+    target_compile_features(PhysicalPiano PRIVATE cxx_std_20)
+
+    target_compile_definitions(PhysicalPiano
+        PUBLIC
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+    )
+
+    target_link_libraries(PhysicalPiano
+        PRIVATE
+            PhysicalPianoCore
+            juce::juce_audio_utils
+            juce::juce_dsp
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags
+    )
+endif()
