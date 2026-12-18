@@ -1,0 +1,54 @@
+name: Windows Build and DSP Tests
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    name: MSVC x64 Release
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Show toolchain versions
+        shell: pwsh
+        run: |
+          cmake --version
+          git --version
+          cl 2>&1 | Select-Object -First 4
+
+      - name: Configure CMake and fetch JUCE
+        shell: pwsh
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DPHYSICAL_PIANO_BUILD_PLUGIN=ON -DPHYSICAL_PIANO_BUILD_TESTS=ON
+
+      - name: Build Standalone, VST3, core library, and tests
+        shell: pwsh
+        run: cmake --build build --config Release --parallel
+
+      - name: Run headless physical-model tests
+        shell: pwsh
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PhysicalPiano-Windows-x64-Release
+          path: |
+            build/PhysicalPiano_artefacts/Release/**
+            build/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+          retention-days: 14
