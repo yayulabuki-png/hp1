@@ -727,8 +727,8 @@ bool StringModalModel::copyStateFromKnownEquivalent(
         fmaEnabled_ != source.fmaEnabled_) {
         return false;
     }
-    displacementM_ = source.displacementM_;
-    velocityMPerSecond_ = source.velocityMPerSecond_;
+    std::copy_n(source.displacementM_.begin(), activeModeCount_, displacementM_.begin());
+    std::copy_n(source.velocityMPerSecond_.begin(), activeModeCount_, velocityMPerSecond_.begin());
     observationDisplacementM_ = source.observationDisplacementM_;
     observationVelocityMPerSecond_ = source.observationVelocityMPerSecond_;
     return true;
