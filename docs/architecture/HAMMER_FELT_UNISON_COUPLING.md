@@ -63,6 +63,12 @@ Each string receives only its own contact force. The hammer state is advanced wi
 
 The strings must be prepared with both their force and observation position set to the hammer strike coordinate. The coupler does not allocate memory or acquire locks in its sample path.
 
+### Exact-equivalent unison fast path
+
+The real-time path may advance one representative modal string when every string in a course has exactly matching prepared modal coefficients and initial state, the same compression scale, and identical felt parameters (including the immutable compression-table pointer). The equivalence check compares the full prepared coefficient arrays once during coupler preparation. The per-sample path advances the representative once, then copies only its active displacement/velocity state and observation cache to the other prevalidated models. The shared hammer still receives the sum of every string's individual contact force, and the output retains the normal per-string averaging semantics.
+
+After contact ends, the voice engine continues this representative-state approach for free ringing and the scalar damper decay. If any modal state, prepared coefficient, compression scale, felt parameter, or table identity differs, the fast path is disabled and every string is advanced independently. Energy-diagnostic runs also retain the independent reference path. This optimization therefore does not merge detuned or independently calibrated strings, and its correctness is covered by paired diagnostic/runtime trajectory tests plus explicit mismatch-fallback tests.
+
 ## Integration method and energy accounting
 
 The current contact coupling is a staggered, beginning-of-sample force evaluation: contact forces are evaluated from the start-of-step states and held over one sample. The hammer and string modal subsystems then advance, followed by the felt FOH memory update.
@@ -81,7 +87,7 @@ The dissipation accumulator uses a trapezoidal average of the beginning/end Stul
 
 The unit-test contact values are numerical fixtures, not measured values for a particular piano. The physical hammer mass, strike velocity mapping, compression scale, force scale, exponent, relaxation time, and hysteresis ratio must come from a cited measurement or an explicitly approved calibration procedure.
 
-The current model does not yet include finite hammer-crown contact width, hammer-shank compliance, hammer rotation, strike-point variation, bridge motion, or a simultaneous implicit solution of string and hammer states. Those require separate verification.
+The model includes a finite hammer-crown contact-width approximation. It does not yet include hammer-shank compliance, hammer rotation, strike-point variation, bridge motion, or a simultaneous implicit solution of string and hammer states. Those require separate verification.
 
 ## Automated tests
 
