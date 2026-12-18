@@ -61,6 +61,10 @@ A mode is omitted when its frequency reaches 0.45 times the configured sample ra
 
 The `StringModalModel` hot fields are stored as independent contiguous 32-byte-aligned arrays. Runtime AVX2 detection checks CPU support plus OS-enabled YMM state during `prepare()`. AVX2 instructions are isolated to `StringModalKernelsAVX2.cpp`, so the rest of the core remains baseline x64 code and can dispatch to the scalar path on older CPUs. A dedicated test compares the AVX2 recurrence against the scalar FP64 recurrence and checks the aligned-buffer contract. The SIMD test validates numerical equivalence; it is not a substitute for measuring worst-case full-engine CPU load at each polyphony setting.
 
+## Real-time load and allocation verification
+
+The headless real-time test exercises the core voice engine at 64, 128, 256, and 384 active slots. It measures blocks of 32, 64, 128, 256, 512, and 1024 samples at 48 kHz, reports average and maximum block execution time against the corresponding audio deadline, and tracks global scalar and aligned allocations while starting notes and rendering. The test fails on any observed dynamic allocation or non-finite output. Timing values are diagnostic measurements from the GitHub-hosted Windows runner and are not hard real-time guarantees for another CPU; in particular, 384 selectable slots are not a promise that every system can render that many simultaneous voices within deadline.
+
 ## Calibration provenance
 
 The 88-key Estonia Parlour scale supplies nominal speaking length, per-string tension, and linear density. Anthony Willey's 88-note average inharmonicity data is a separate reference profile. Tests intentionally exercise a cross-source reference scenario to prove that every key can be configured; this does not assert that the two data sources describe the same physical piano.

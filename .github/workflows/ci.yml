@@ -43,7 +43,7 @@ jobs:
 
       - name: Run headless physical-model tests
         shell: pwsh
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build -C Release --output-on-failure --verbose
 
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4

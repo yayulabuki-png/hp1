@@ -62,6 +62,16 @@ add_test(
     COMMAND PhysicalPianoStringModalTests
 )
 
+add_executable(PhysicalPianoRealtimePerformanceTests
+    Audio/PianoVoiceEngineRealtimeTests.cpp
+)
+target_link_libraries(PhysicalPianoRealtimePerformanceTests PRIVATE PhysicalPianoCore)
+target_compile_features(PhysicalPianoRealtimePerformanceTests PRIVATE cxx_std_20)
+add_test(
+    NAME PhysicalPiano.RealTimePerformance
+    COMMAND PhysicalPianoRealtimePerformanceTests
+)
+
 add_executable(PhysicalPianoModalKernelTests
     Physics/StringModalKernelTests.cpp
 )
@@ -92,6 +102,7 @@ if(MSVC)
     target_compile_options(PhysicalPianoStringModalTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
     target_compile_options(PhysicalPianoHammerInteractionTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
     target_compile_options(PhysicalPianoModalKernelTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    target_compile_options(PhysicalPianoRealtimePerformanceTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()
 
 
