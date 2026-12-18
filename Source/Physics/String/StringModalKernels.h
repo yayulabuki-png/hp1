@@ -36,6 +36,29 @@ namespace physical_piano::physics::string::detail {
     const float* forceProjection) noexcept;
 
 
+// Computes finite-width interior-contact projections over aligned FP32 lanes.
+// The sinc table contains intervals + 1 samples over [0, maximumSincPhase].
+[[nodiscard]] bool calculateInteriorForceProjectionsAVX2(
+    std::size_t modeCount,
+    const float* waveNumberRadPerM,
+    const float* forceShape,
+    float contactHalfWidthM,
+    const float* sincLookup,
+    std::size_t sincLookupIntervals,
+    float maximumSincPhase,
+    float* forceProjection) noexcept;
+
+// FMA3 projection variant; call only after cpuSupportsAvx2Fma() succeeds.
+[[nodiscard]] bool calculateInteriorForceProjectionsAVX2FMA(
+    std::size_t modeCount,
+    const float* waveNumberRadPerM,
+    const float* forceShape,
+    float contactHalfWidthM,
+    const float* sincLookup,
+    std::size_t sincLookupIntervals,
+    float maximumSincPhase,
+    float* forceProjection) noexcept;
+
 // Reduces observation-shape dot products over aligned FP32 modal arrays.
 // modeCount must be a multiple of eight; scalar tails are handled by the caller.
 [[nodiscard]] bool reduceModalObservationsAVX2(
