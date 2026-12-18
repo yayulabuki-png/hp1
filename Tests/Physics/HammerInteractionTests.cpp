@@ -338,6 +338,16 @@ void testSharedHammerRejectsInvalidConfiguration() {
                SharedHammerError::InvalidStringCount,
            "mismatched unison and felt counts are rejected");
 
+    const std::array<physical_piano::physics::string::StringModalModel*, 2U>
+        duplicateStrings{fixture.pointers[0], fixture.pointers[0]};
+    expect(coupler.prepare(
+               0.01,
+               0.001,
+               std::span<physical_piano::physics::string::StringModalModel* const>(
+                   duplicateStrings.data(), duplicateStrings.size()),
+               feltSpan.first(2U)) == SharedHammerError::InvalidStringPointer,
+           "one string state cannot be counted twice in a unison course");
+
     expect(coupler.prepare(0.01, 0.001, stringSpan, feltSpan) ==
                SharedHammerError::None,
            "valid shared hammer configuration succeeds after invalid inputs");
