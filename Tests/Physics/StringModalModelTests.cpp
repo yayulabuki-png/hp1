@@ -1,0 +1,277 @@
+#include "../../Source/Calibration/PianoScale.h"
+#include "../../Source/Physics/String/StringModalModel.h"
+
+#include <cmath>
+#include <iostream>
+#include <limits>
+
+namespace {
+
+int failures = 0;
+
+void expect(bool condition, const char* message) {
+    if (!condition) {
+        ++failures;
+        std::cerr << "FAIL: " << message << '\n';
+    }
+}
+
+void expectNear(double actual, double expected, double tolerance,
+                const char* message) {
+    expect(std::isfinite(actual) && std::abs(actual - expected) <= tolerance,
+           message);
+}
+
+[[nodiscard]] physical_piano::physics::string::StringPhysicalParameters makeA0() {
+    const auto* record =
+        physical_piano::calibration::PianoScale::findEstoniaByMidiNote(21);
+    if (record == nullptr) {
+        return {};
+    }
+
+    const auto parameters =
+        physical_piano::physics::string::StringPhysicalParameters::
+            fromNominalCourseRecord(*record, 0U);
+    return parameters.value_or(
+        physical_piano::physics::string::StringPhysicalParameters{});
+}
+
+[[nodiscard]] physical_piano::physics::string::StringModalConfiguration
+makeConfiguration(double sampleRateHz) {
+    return {
+        sampleRateHz,
+        64U,
+        0.000639,
+        0.8,
+        1.0e-5,
+        0.125,
+        0.37
+    };
+}
+
+void testAllSupportedSampleRates() {
+    using physical_piano::physics::string::StringModalModel;
+    const auto parameters = makeA0();
+    expect(parameters.isValid(), "Estonia A0 nominal string parameters are valid");
+
+    constexpr double sampleRates[] = {44100.0, 48000.0, 96000.0, 192000.0};
+    std::size_t previousModeCount = 0U;
+
+    for (const double sampleRate : sampleRates) {
+        StringModalModel model;
+        const auto error = model.prepare(parameters, makeConfiguration(sampleRate));
+        expect(error == physical_piano::physics::string::StringModalError::None,
+               "modal model prepares at each supported sample rate");
+        expect(model.isPrepared(), "modal model reports prepared state");
+        expect(model.getActiveModeCount() > 0U,
+               "at least one mode remains below the guarded Nyquist frequency");
+        expect(model.getActiveModeCount() <= StringModalModel::maximumModeCount,
+               "active mode count never exceeds fixed storage");
+
+        for (std::size_t mode = 0U; mode < model.getActiveModeCount(); ++mode) {
+            const double frequency = model.getModeFrequencyHz(mode);
+            expect(std::isfinite(frequency) && frequency > 0.0,
+                   "prepared modal frequency is finite and positive");
+            expect(frequency < 0.45 * sampleRate,
+                   "prepared modal frequency stays below Nyquist guard");
+            if (mode > 0U) {
+                expect(frequency > model.getModeFrequencyHz(mode - 1U),
+                       "stiff-string modal frequencies increase with mode number");
+            }
+        }
+
+        expect(model.isFinite(), "prepared model has finite state");
+        expectNear(model.getSampleRateHz(), sampleRate, 0.0,
+                   "configured sample rate is retained");
+
+        if (previousModeCount != 0U) {
+            expect(model.getActiveModeCount() >= previousModeCount,
+                   "higher sample rates do not remove previously representable modes");
+        }
+        previousModeCount = model.getActiveModeCount();
+    }
+}
+
+void testModeFrequencyMatchesStiffStringEquation() {
+    using physical_piano::physics::string::InharmonicityModel;
+    using physical_piano::physics::string::StringModalModel;
+
+    const auto parameters = makeA0();
+    StringModalModel model;
+    const auto configuration = makeConfiguration(96000.0);
+    const auto error = model.prepare(parameters, configuration);
+
+    expect(error == physical_piano::physics::string::StringModalError::None,
+           "model prepares for analytic frequency comparison");
+    if (error != physical_piano::physics::string::StringModalError::None) {
+        return;
+    }
+
+    const auto flexuralFundamental =
+        InharmonicityModel::calculateFlexuralFundamentalHz(
+            parameters.speakingLengthM,
+            parameters.tensionN,
+            parameters.linearDensityKgPerM);
+    expect(static_cast<bool>(flexuralFundamental),
+           "flexural fundamental is available for analytic comparison");
+
+    for (unsigned int partial = 1U;
+         partial <= static_cast<unsigned int>(model.getActiveModeCount());
+         ++partial) {
+        const auto expected =
+            InharmonicityModel::calculatePartialFrequencyFromFlexuralFundamentalHz(
+                flexuralFundamental.value,
+                configuration.inharmonicityB,
+                partial);
+        expect(static_cast<bool>(expected),
+               "analytic stiff-string partial calculation succeeds");
+        if (expected) {
+            expectNear(model.getModeFrequencyHz(partial - 1U),
+                       expected.value,
+                       expected.value * 1.0e-13,
+                       "modal frequency exactly follows configured stiff-string equation");
+        }
+    }
+}
+
+void testExcitationAndFreeDecayEnergy() {
+    using physical_piano::physics::string::StringModalModel;
+
+    const auto parameters = makeA0();
+    StringModalModel model;
+    const auto error = model.prepare(parameters, makeConfiguration(48000.0));
+    expect(error == physical_piano::physics::string::StringModalError::None,
+           "model prepares for excitation test");
+    if (error != physical_piano::physics::string::StringModalError::None) {
+        return;
+    }
+
+    StringModalModel::maximumModeCount;
+    auto sample = model.processSample(1200.0);
+    expect(static_cast<bool>(sample), "finite hammer force advances the model");
+    expect(sample.storedEnergyJ > 0.0, "finite excitation injects modal energy");
+    expect(std::isfinite(sample.displacementM),
+           "observed displacement remains finite after excitation");
+    expect(std::isfinite(sample.forcePointVelocityMPerSecond),
+           "force-point velocity remains finite after excitation");
+
+    double previousEnergy = sample.storedEnergyJ;
+    for (int index = 0; index < 12000; ++index) {
+        sample = model.processSample(0.0);
+        expect(static_cast<bool>(sample),
+               "unforced modal state advances without numerical failure");
+        expect(sample.storedEnergyJ <= previousEnergy +
+                   std::max(1.0e-18, previousEnergy * 1.0e-11),
+               "free-decay stored energy does not increase beyond roundoff tolerance");
+        previousEnergy = sample.storedEnergyJ;
+    }
+
+    expect(model.isFinite(), "free-decay state remains finite");
+    expect(model.getStoredEnergyJ() < previousEnergy * 1.0000001,
+           "stored-energy accessor agrees with final sample energy");
+
+    model.reset();
+    expectNear(model.getStoredEnergyJ(), 0.0, 0.0,
+               "reset clears all modal displacement and velocity");
+}
+
+void testAll88KeyReferenceProfileCanBePrepared() {
+    using physical_piano::calibration::PianoScale;
+    using physical_piano::physics::string::StringModalModel;
+    using physical_piano::physics::string::StringPhysicalParameters;
+
+    const auto scale = PianoScale::estoniaParlour();
+    const auto inharmonicity = PianoScale::willeyAverageInharmonicity();
+    expect(scale.size() == 88U && inharmonicity.size() == 88U,
+           "both independent reference profiles contain 88 notes");
+
+    for (std::size_t index = 0U; index < scale.size(); ++index) {
+        const auto& scaleRecord = scale[index];
+        const auto& bRecord = inharmonicity[index];
+        expect(scaleRecord.midiNote == bRecord.midiNote,
+               "independent profiles map the same MIDI note at each index");
+
+        const auto parameters =
+            StringPhysicalParameters::fromNominalCourseRecord(scaleRecord, 0U);
+        expect(parameters.has_value(),
+               "first physical string is available for every key");
+        if (!parameters.has_value()) {
+            continue;
+        }
+
+        auto configuration = makeConfiguration(44100.0);
+        configuration.inharmonicityB = bRecord.averageB;
+
+        StringModalModel model;
+        const auto error = model.prepare(*parameters, configuration);
+        expect(error == physical_piano::physics::string::StringModalError::None,
+               "cross-source reference scenario prepares for every key");
+        expect(model.getActiveModeCount() > 0U,
+               "every key has at least one mode below the sample-rate guard");
+        expect(model.isFinite(),
+               "all-key prepared modal state is finite");
+    }
+}
+
+void testInvalidConfigurationAndForceAreRejected() {
+    using physical_piano::physics::string::StringModalError;
+    using physical_piano::physics::string::StringModalModel;
+
+    const auto parameters = makeA0();
+    StringModalModel model;
+    auto configuration = makeConfiguration(48000.0);
+
+    configuration.requestedModeCount = 0U;
+    expect(model.prepare(parameters, configuration) ==
+               StringModalError::InvalidModeCount,
+           "zero requested modes are rejected");
+
+    configuration = makeConfiguration(48000.0);
+    configuration.inharmonicityB = -0.001;
+    expect(model.prepare(parameters, configuration) ==
+               StringModalError::InvalidInharmonicity,
+           "negative inharmonicity is rejected");
+
+    configuration = makeConfiguration(48000.0);
+    configuration.sigma0PerSecond =
+        std::numeric_limits<double>::quiet_NaN();
+    expect(model.prepare(parameters, configuration) ==
+               StringModalError::InvalidDamping,
+           "non-finite damping is rejected");
+
+    configuration = makeConfiguration(48000.0);
+    configuration.forcePositionRatio = 1.0;
+    expect(model.prepare(parameters, configuration) ==
+               StringModalError::InvalidPosition,
+           "force position at a fixed endpoint is rejected");
+
+    configuration = makeConfiguration(48000.0);
+    expect(model.prepare(parameters, configuration) ==
+               StringModalError::None,
+           "valid configuration succeeds after invalid configurations");
+
+    const auto badForce =
+        model.processSample(std::numeric_limits<double>::infinity());
+    expect(badForce.error == StringModalError::NonFiniteForce,
+           "non-finite applied force is rejected");
+    expect(model.isFinite(),
+           "invalid external force does not poison the modal state");
+}
+
+} // namespace
+
+int main() {
+    testAllSupportedSampleRates();
+    testModeFrequencyMatchesStiffStringEquation();
+    testExcitationAndFreeDecayEnergy();
+    testAll88KeyReferenceProfileCanBePrepared();
+    testInvalidConfigurationAndForceAreRejected();
+
+    if (failures != 0) {
+        std::cerr << failures << " string modal test(s) failed.\n";
+        return 1;
+    }
+
+    std::cout << "All string modal model tests passed.\n";
+    return 0;
+}
