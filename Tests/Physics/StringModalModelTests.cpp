@@ -1,6 +1,7 @@
 #include "../../Source/Calibration/PianoScale.h"
 #include "../../Source/Physics/String/StringModalModel.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -114,6 +115,9 @@ void testModeFrequencyMatchesStiffStringEquation() {
             parameters.linearDensityKgPerM);
     expect(static_cast<bool>(flexuralFundamental),
            "flexural fundamental is available for analytic comparison");
+    if (!flexuralFundamental) {
+        return;
+    }
 
     for (unsigned int partial = 1U;
          partial <= static_cast<unsigned int>(model.getActiveModeCount());
@@ -146,7 +150,6 @@ void testExcitationAndFreeDecayEnergy() {
         return;
     }
 
-    StringModalModel::maximumModeCount;
     auto sample = model.processSample(1200.0);
     expect(static_cast<bool>(sample), "finite hammer force advances the model");
     expect(sample.storedEnergyJ > 0.0, "finite excitation injects modal energy");
@@ -167,8 +170,9 @@ void testExcitationAndFreeDecayEnergy() {
     }
 
     expect(model.isFinite(), "free-decay state remains finite");
-    expect(model.getStoredEnergyJ() < previousEnergy * 1.0000001,
-           "stored-energy accessor agrees with final sample energy");
+    expectNear(model.getStoredEnergyJ(), previousEnergy,
+               std::max(1.0e-18, previousEnergy * 1.0e-11),
+               "stored-energy accessor agrees with final sample energy");
 
     model.reset();
     expectNear(model.getStoredEnergyJ(), 0.0, 0.0,
