@@ -80,7 +80,7 @@ Tables I–II:
 |---|---:|---:|---:|---:|---:|---:|
 | A0 | 21 | 200.6 kN | 2.95 | 11.5 µs | 0.947 | 4.9 mm |
 | A3 | 57 | 9.43 kN | 3.40 | 5.5 µs | 0.968 | 1.075 mm |
-| A6 | 93 | 10.66 kN | 3.15 | 2.1 µs | 0.985 | 0.875 mm |
+| A6 | 93 | 9.31 kN | 3.12 | 2.1 µs | 0.985 | 0.875 mm |
 
 \(F_0\), \(\tau_0\), \(d\), and crown radius are log-interpolated; \(p\)
 and \(\epsilon\) are linearly interpolated. Outside A0–A6, the profile clamps
