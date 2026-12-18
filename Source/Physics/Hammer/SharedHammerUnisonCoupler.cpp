@@ -98,15 +98,32 @@ SharedHammerError SharedHammerUnisonCoupler::trigger(
         0.5 * hammerMassKg_ *
         initialHammerVelocityMPerSecond * initialHammerVelocityMPerSecond;
     initialStringEnergyJ_ = 0.0;
+    initialFeltEnergyJ_ = 0.0;
     for (std::size_t index = 0U; index < stringCount_; ++index) {
         initialStringEnergyJ_ += strings_[index]->getStoredEnergyJ();
+        const double initialCompression = normalizedCompression(
+            hammerPositionM_,
+            strings_[index]->getObservationDisplacementM());
+        const auto initialFelt = feltModels_[index].evaluate(initialCompression);
+        if (!initialFelt) {
+            hammerPositionM_ = 0.0;
+            hammerVelocityMPerSecond_ = 0.0;
+            initialHammerKineticEnergyJ_ = 0.0;
+            initialStringEnergyJ_ = 0.0;
+            initialFeltEnergyJ_ = 0.0;
+            return SharedHammerError::FeltModelFailure;
+        }
+        initialFeltEnergyJ_ +=
+            initialFelt.storedFreeEnergyPerNormalizedUnit * compressionScaleM_;
     }
     if (!std::isfinite(initialHammerKineticEnergyJ_) ||
-        !nonNegativeFinite(initialStringEnergyJ_)) {
+        !nonNegativeFinite(initialStringEnergyJ_) ||
+        !nonNegativeFinite(initialFeltEnergyJ_)) {
         hammerPositionM_ = 0.0;
         hammerVelocityMPerSecond_ = 0.0;
         initialHammerKineticEnergyJ_ = 0.0;
         initialStringEnergyJ_ = 0.0;
+        initialFeltEnergyJ_ = 0.0;
         return SharedHammerError::NumericalFailure;
     }
 
@@ -128,6 +145,7 @@ void SharedHammerUnisonCoupler::reset() noexcept {
     hammerVelocityMPerSecond_ = 0.0;
     initialHammerKineticEnergyJ_ = 0.0;
     initialStringEnergyJ_ = 0.0;
+    initialFeltEnergyJ_ = 0.0;
     dissipatedEnergyJ_ = 0.0;
     prepared_ = false;
     active_ = false;
@@ -255,7 +273,8 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
     result.storedMechanicalEnergyJ = calculateStoredMechanicalEnergyJ();
     result.dissipatedEnergyJ = dissipatedEnergyJ_;
     result.energyBalanceResidualJ =
-        initialHammerKineticEnergyJ_ + initialStringEnergyJ_ -
+        initialHammerKineticEnergyJ_ + initialStringEnergyJ_ +
+        initialFeltEnergyJ_ -
         (result.storedMechanicalEnergyJ + dissipatedEnergyJ_);
     result.stringCount = stringCount_;
     result.activeContactCount = activeContacts;
