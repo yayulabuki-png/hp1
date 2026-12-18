@@ -1,6 +1,7 @@
 #include "StringModalKernels.h"
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 #if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
@@ -140,8 +141,6 @@ template <bool useFma>
             _mm256_add_epi32(lowerIndex, oneInteger);
         const __m256 fraction = _mm256_sub_ps(
             tablePosition, _mm256_cvtepi32_ps(lowerIndex));
-        const __m256 inverseFraction =
-            _mm256_sub_ps(one, fraction);
 
         const __m256 lowerValue =
             _mm256_i32gather_ps(sincLookup, lowerIndex, 4);
@@ -153,6 +152,8 @@ template <bool useFma>
             interpolated = _mm256_fmadd_ps(
                 fraction, _mm256_sub_ps(upperValue, lowerValue), lowerValue);
         } else {
+            const __m256 inverseFraction =
+                _mm256_sub_ps(one, fraction);
             interpolated = _mm256_add_ps(
                 _mm256_mul_ps(inverseFraction, lowerValue),
                 _mm256_mul_ps(fraction, upperValue));
