@@ -88,6 +88,8 @@ if(PHYSICAL_PIANO_BUILD_PLUGIN)
         PUBLIC
             JUCE_WEB_BROWSER=0
             JUCE_USE_CURL=0
+            # This project has no released VST2 counterpart or legacy VST2 automation.
+            # Disabling replacement avoids JUCE's VST2/VST3 parameter-ID migration guard.
             JUCE_VST3_CAN_REPLACE_VST2=0
     )
 
