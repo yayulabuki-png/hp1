@@ -1,0 +1,36 @@
+add_executable(PhysicalPianoReferenceDataTests
+    Physics/ReferenceDataTests.cpp
+)
+
+target_link_libraries(PhysicalPianoReferenceDataTests
+    PRIVATE
+        PhysicalPianoCore
+)
+
+target_compile_features(PhysicalPianoReferenceDataTests PRIVATE cxx_std_20)
+
+add_test(
+    NAME PhysicalPiano.ReferenceData
+    COMMAND PhysicalPianoReferenceDataTests
+)
+
+add_executable(PhysicalPianoInharmonicityTests
+    Physics/InharmonicityTests.cpp
+)
+
+target_link_libraries(PhysicalPianoInharmonicityTests
+    PRIVATE
+        PhysicalPianoCore
+)
+
+target_compile_features(PhysicalPianoInharmonicityTests PRIVATE cxx_std_20)
+
+add_test(
+    NAME PhysicalPiano.Inharmonicity
+    COMMAND PhysicalPianoInharmonicityTests
+)
+
+if(MSVC)
+    target_compile_options(PhysicalPianoReferenceDataTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    target_compile_options(PhysicalPianoInharmonicityTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+endif()
