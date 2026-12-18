@@ -30,7 +30,24 @@ add_test(
     COMMAND PhysicalPianoInharmonicityTests
 )
 
+add_executable(PhysicalPianoStringModalTests
+    Physics/StringModalModelTests.cpp
+)
+
+target_link_libraries(PhysicalPianoStringModalTests
+    PRIVATE
+        PhysicalPianoCore
+)
+
+target_compile_features(PhysicalPianoStringModalTests PRIVATE cxx_std_20)
+
+add_test(
+    NAME PhysicalPiano.StringModalModel
+    COMMAND PhysicalPianoStringModalTests
+)
+
 if(MSVC)
     target_compile_options(PhysicalPianoReferenceDataTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
     target_compile_options(PhysicalPianoInharmonicityTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    target_compile_options(PhysicalPianoStringModalTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()
