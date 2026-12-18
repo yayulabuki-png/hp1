@@ -1,5 +1,6 @@
 #include "StringModalKernels.h"
 
+#include <cmath>
 #include <limits>
 
 #if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
@@ -10,6 +11,19 @@
 #endif
 
 namespace physical_piano::physics::string::detail {
+
+#if PHYSICAL_PIANO_X86
+namespace {
+[[nodiscard]] float horizontalSum(__m256 values) noexcept {
+    __m128 sum = _mm_add_ps(
+        _mm256_castps256_ps128(values),
+        _mm256_extractf128_ps(values, 1));
+    sum = _mm_hadd_ps(sum, sum);
+    sum = _mm_hadd_ps(sum, sum);
+    return _mm_cvtss_f32(sum);
+}
+} // namespace
+#endif
 
 bool advanceModesAVX2(
     std::size_t modeCount,
@@ -327,6 +341,90 @@ bool advanceModesAVX2FMA(
     (void)transitionCosine;
     (void)transitionSineOverFrequency;
     (void)forceProjection;
+    return false;
+#endif
+}
+
+
+
+bool reduceModalObservationsAVX2(
+    std::size_t modeCount,
+    const float* observationShape,
+    const float* displacementM,
+    const float* velocityMPerSecond,
+    float& observedDisplacementM,
+    float& observedVelocityMPerSecond) noexcept {
+#if PHYSICAL_PIANO_X86
+    observedDisplacementM = 0.0F;
+    observedVelocityMPerSecond = 0.0F;
+    if (modeCount == 0U || (modeCount % 8U) != 0U ||
+        observationShape == nullptr || displacementM == nullptr ||
+        velocityMPerSecond == nullptr) {
+        return false;
+    }
+
+    __m256 displacementSum = _mm256_setzero_ps();
+    __m256 velocitySum = _mm256_setzero_ps();
+    for (std::size_t index = 0U; index < modeCount; index += 8U) {
+        const __m256 shape = _mm256_load_ps(observationShape + index);
+        const __m256 displacement = _mm256_load_ps(displacementM + index);
+        const __m256 velocity = _mm256_load_ps(velocityMPerSecond + index);
+        displacementSum = _mm256_add_ps(
+            displacementSum, _mm256_mul_ps(shape, displacement));
+        velocitySum = _mm256_add_ps(
+            velocitySum, _mm256_mul_ps(shape, velocity));
+    }
+    observedDisplacementM = horizontalSum(displacementSum);
+    observedVelocityMPerSecond = horizontalSum(velocitySum);
+    return std::isfinite(observedDisplacementM) &&
+           std::isfinite(observedVelocityMPerSecond);
+#else
+    (void)modeCount;
+    (void)observationShape;
+    (void)displacementM;
+    (void)velocityMPerSecond;
+    observedDisplacementM = 0.0F;
+    observedVelocityMPerSecond = 0.0F;
+    return false;
+#endif
+}
+
+bool reduceModalObservationsAVX2FMA(
+    std::size_t modeCount,
+    const float* observationShape,
+    const float* displacementM,
+    const float* velocityMPerSecond,
+    float& observedDisplacementM,
+    float& observedVelocityMPerSecond) noexcept {
+#if PHYSICAL_PIANO_X86
+    observedDisplacementM = 0.0F;
+    observedVelocityMPerSecond = 0.0F;
+    if (modeCount == 0U || (modeCount % 8U) != 0U ||
+        observationShape == nullptr || displacementM == nullptr ||
+        velocityMPerSecond == nullptr) {
+        return false;
+    }
+
+    __m256 displacementSum = _mm256_setzero_ps();
+    __m256 velocitySum = _mm256_setzero_ps();
+    for (std::size_t index = 0U; index < modeCount; index += 8U) {
+        const __m256 shape = _mm256_load_ps(observationShape + index);
+        const __m256 displacement = _mm256_load_ps(displacementM + index);
+        const __m256 velocity = _mm256_load_ps(velocityMPerSecond + index);
+        displacementSum = _mm256_fmadd_ps(shape, displacement, displacementSum);
+        velocitySum = _mm256_fmadd_ps(shape, velocity, velocitySum);
+    }
+    observedDisplacementM = horizontalSum(displacementSum);
+    observedVelocityMPerSecond = horizontalSum(velocitySum);
+    return std::isfinite(observedDisplacementM) &&
+           std::isfinite(observedVelocityMPerSecond);
+#else
+    (void)modeCount;
+    (void)observationShape;
+    (void)displacementM;
+    (void)velocityMPerSecond;
+    observedDisplacementM = 0.0F;
+    observedVelocityMPerSecond = 0.0F;
     return false;
 #endif
 }
