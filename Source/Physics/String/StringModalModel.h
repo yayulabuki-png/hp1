@@ -95,6 +95,11 @@ public:
     [[nodiscard]] float getStoredEnergyJ() const noexcept;
     [[nodiscard]] float getObservationDisplacementM() const noexcept;
     [[nodiscard]] float getObservationVelocityMPerSecond() const noexcept;
+    // Exact equivalence gate for collapsing a nominally identical unison course.
+    [[nodiscard]] bool hasSamePreparedConfigurationAndState(
+        const StringModalModel& other) const noexcept;
+    // Copies dynamic modal state only; prepared coefficients must match exactly.
+    [[nodiscard]] bool copyStateFrom(const StringModalModel& source) noexcept;
     [[nodiscard]] bool isPrepared() const noexcept;
     [[nodiscard]] bool isFinite() const noexcept;
     [[nodiscard]] bool usesAvx2Kernel() const noexcept;
@@ -124,6 +129,8 @@ private:
         float& projection) const noexcept;
 
     [[nodiscard]] float calculateStoredEnergyJ() const noexcept;
+    [[nodiscard]] bool hasSamePreparedConfiguration(
+        const StringModalModel& other) const noexcept;
     void clearPreparedState() noexcept;
 
     // Structure-of-arrays: each hot field is contiguous and independently
