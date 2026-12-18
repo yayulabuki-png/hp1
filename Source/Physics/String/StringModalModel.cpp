@@ -3,7 +3,6 @@
 #include "InharmonicityModel.h"
 
 #include <cmath>
-#include <limits>
 
 namespace physical_piano::physics::string {
 namespace {
@@ -34,8 +33,6 @@ StringModalError StringModalModel::prepare(
     activeModeCount_ = 0U;
     sampleRateHz_ = 0.0;
     modalMassKg_ = 0.0;
-    forcePositionRatio_ = 0.0;
-    observationPositionRatio_ = 0.0;
     prepared_ = false;
 
     if (!physicalParameters.isValid()) {
@@ -117,6 +114,39 @@ StringModalError StringModalModel::prepare(
         const double angularFrequency = twoPi * partialFrequency.value;
         const double angularFrequencySquared =
             angularFrequency * angularFrequency;
+        const double dampingSquared = damping * damping;
+        const double dampingDifference =
+            angularFrequencySquared - dampingSquared;
+        const double dampingScale =
+            angularFrequencySquared + dampingSquared;
+
+        double transitionCosine{};
+        double transitionSineOverFrequency{};
+
+        if (std::abs(dampingDifference) <=
+            criticalDampingRelativeTolerance * dampingScale) {
+            transitionCosine = std::exp(-damping * timeStep);
+            transitionSineOverFrequency =
+                timeStep * transitionCosine;
+        } else if (dampingDifference > 0.0) {
+            const double dampedFrequency = std::sqrt(dampingDifference);
+            const double phase = dampedFrequency * timeStep;
+            const double decay = std::exp(-damping * timeStep);
+            transitionCosine = decay * std::cos(phase);
+            transitionSineOverFrequency =
+                decay * std::sin(phase) / dampedFrequency;
+        } else {
+            const double overdampedFrequency = std::sqrt(-dampingDifference);
+            const double positiveExponent =
+                std::exp((-damping + overdampedFrequency) * timeStep);
+            const double negativeExponent =
+                std::exp((-damping - overdampedFrequency) * timeStep);
+            transitionCosine =
+                0.5 * (positiveExponent + negativeExponent);
+            transitionSineOverFrequency =
+                0.5 * (positiveExponent - negativeExponent) /
+                overdampedFrequency;
+        }
 
         const double forceShape =
             std::sin(modeNumber * pi * configuration.forcePositionRatio);
@@ -126,6 +156,8 @@ StringModalError StringModalModel::prepare(
         if (!positiveFinite(partialFrequency.value) ||
             !nonNegativeFinite(damping) ||
             !positiveFinite(angularFrequencySquared) ||
+            !std::isfinite(transitionCosine) ||
+            !std::isfinite(transitionSineOverFrequency) ||
             !std::isfinite(forceShape) ||
             !std::isfinite(observationShape)) {
             return StringModalError::NumericalFailure;
@@ -136,6 +168,8 @@ StringModalError StringModalModel::prepare(
             0.0,
             angularFrequencySquared,
             damping,
+            transitionCosine,
+            transitionSineOverFrequency,
             forceShape,
             observationShape,
             partialFrequency.value
@@ -150,10 +184,7 @@ StringModalError StringModalModel::prepare(
 
     sampleRateHz_ = configuration.sampleRateHz;
     modalMassKg_ = modalMass;
-    forcePositionRatio_ = configuration.forcePositionRatio;
-    observationPositionRatio_ = configuration.observationPositionRatio;
     prepared_ = true;
-    static_cast<void>(timeStep);
     return StringModalError::None;
 }
 
@@ -173,14 +204,12 @@ StringModalSample StringModalModel::processSample(double appliedForceN) noexcept
         return {StringModalError::NonFiniteForce};
     }
 
-    const double timeStep = 1.0 / sampleRateHz_;
-
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
         auto& mode = modes_[index];
         const double modalForce = appliedForceN * mode.forceShape;
 
         if (!std::isfinite(modalForce) ||
-            !advanceModeExactly(mode, modalMassKg_, modalForce, timeStep)) {
+            !advanceModeExactly(mode, modalMassKg_, modalForce)) {
             reset();
             return {StringModalError::NumericalFailure};
         }
@@ -258,6 +287,8 @@ bool StringModalModel::isFinite() const noexcept {
             !std::isfinite(mode.velocityMPerSecond) ||
             !positiveFinite(mode.angularFrequencySquared) ||
             !nonNegativeFinite(mode.dampingPerSecond) ||
+            !std::isfinite(mode.transitionCosine) ||
+            !std::isfinite(mode.transitionSineOverFrequency) ||
             !std::isfinite(mode.forceShape) ||
             !std::isfinite(mode.observationShape) ||
             !positiveFinite(mode.frequencyHz)) {
@@ -271,8 +302,7 @@ bool StringModalModel::isFinite() const noexcept {
 bool StringModalModel::advanceModeExactly(
     ModeState& mode,
     double modalMassKg,
-    double appliedModalForceN,
-    double timeStepSeconds) noexcept {
+    double appliedModalForceN) noexcept {
     const double omegaSquared = mode.angularFrequencySquared;
     const double damping = mode.dampingPerSecond;
     const double equilibriumDisplacement =
@@ -285,56 +315,16 @@ bool StringModalModel::advanceModeExactly(
     const double initialDisplacement =
         mode.displacementM - equilibriumDisplacement;
     const double initialVelocity = mode.velocityMPerSecond;
-    const double dampingSquared = damping * damping;
-    const double difference = omegaSquared - dampingSquared;
-    const double scale = omegaSquared + dampingSquared;
-    double newDisplacement{};
-    double newVelocity{};
+    const double slope = initialVelocity + damping * initialDisplacement;
 
-    if (std::abs(difference) <=
-        criticalDampingRelativeTolerance * scale) {
-        const double decay = std::exp(-damping * timeStepSeconds);
-        const double slope = initialVelocity + damping * initialDisplacement;
-        newDisplacement = equilibriumDisplacement +
-            decay * (initialDisplacement + slope * timeStepSeconds);
-        newVelocity = decay *
-            (initialVelocity - damping * slope * timeStepSeconds);
-    } else if (difference > 0.0) {
-        const double dampedFrequency = std::sqrt(difference);
-        const double phase = dampedFrequency * timeStepSeconds;
-        const double decay = std::exp(-damping * timeStepSeconds);
-        const double cosineTerm = decay * std::cos(phase);
-        const double sineTerm =
-            decay * std::sin(phase) / dampedFrequency;
-        const double slope = initialVelocity + damping * initialDisplacement;
-
-        newDisplacement = equilibriumDisplacement +
-            cosineTerm * initialDisplacement + sineTerm * slope;
-        newVelocity = cosineTerm * initialVelocity -
-            sineTerm *
-                (damping * initialVelocity +
-                 omegaSquared * initialDisplacement);
-    } else {
-        const double overdampedFrequency = std::sqrt(-difference);
-        const double positiveExponent =
-            std::exp((-damping + overdampedFrequency) * timeStepSeconds);
-        const double negativeExponent =
-            std::exp((-damping - overdampedFrequency) * timeStepSeconds);
-        const double cosineHyperbolicTerm =
-            0.5 * (positiveExponent + negativeExponent);
-        const double sineHyperbolicTerm =
-            0.5 * (positiveExponent - negativeExponent);
-        const double slope = initialVelocity + damping * initialDisplacement;
-
-        newDisplacement = equilibriumDisplacement +
-            cosineHyperbolicTerm * initialDisplacement +
-            sineHyperbolicTerm * slope / overdampedFrequency;
-        newVelocity = cosineHyperbolicTerm * initialVelocity -
-            sineHyperbolicTerm *
-                (damping * initialVelocity +
-                 omegaSquared * initialDisplacement) /
-                overdampedFrequency;
-    }
+    const double newDisplacement = equilibriumDisplacement +
+        mode.transitionCosine * initialDisplacement +
+        mode.transitionSineOverFrequency * slope;
+    const double newVelocity =
+        mode.transitionCosine * initialVelocity -
+        mode.transitionSineOverFrequency *
+            (damping * initialVelocity +
+             omegaSquared * initialDisplacement);
 
     if (!std::isfinite(newDisplacement) || !std::isfinite(newVelocity)) {
         return false;
