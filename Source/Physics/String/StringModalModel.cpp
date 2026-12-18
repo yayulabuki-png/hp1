@@ -65,12 +65,24 @@ constexpr float spatialLookupMaximumPhase = 64.0F * pi;
     return std::isfinite(value) && value > 0.0F;
 }
 
+[[nodiscard]] bool positiveFinite(double value) noexcept {
+    return std::isfinite(value) && value > 0.0;
+}
+
 [[nodiscard]] bool nonNegativeFinite(float value) noexcept {
     return std::isfinite(value) && value >= 0.0F;
 }
 
+[[nodiscard]] bool nonNegativeFinite(double value) noexcept {
+    return std::isfinite(value) && value >= 0.0;
+}
+
 [[nodiscard]] bool interiorPosition(float value) noexcept {
     return std::isfinite(value) && value > 0.0F && value < 1.0F;
+}
+
+[[nodiscard]] bool interiorPosition(double value) noexcept {
+    return std::isfinite(value) && value > 0.0 && value < 1.0;
 }
 
 struct SpatialLookupTable final {

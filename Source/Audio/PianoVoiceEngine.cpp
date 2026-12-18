@@ -117,7 +117,7 @@ PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
     maximumReleaseSamples_ = static_cast<std::size_t>(
         std::ceil(sampleRateHz_ * damperTimeConstantSeconds * 8.0F));
     if (!positiveFinite(damperAmplitudePerSample_) ||
-        damperAmplitudePerSample_ >= 1.0FF || maximumReleaseSamples_ == 0U) {
+        damperAmplitudePerSample_ >= 1.0F || maximumReleaseSamples_ == 0U) {
         clearTemplates();
         preparedNoteCount_ = 0U;
         sampleRateHz_ = 0.0F;
@@ -301,7 +301,7 @@ bool PianoVoiceEngine::isPrepared() const noexcept {
 bool PianoVoiceEngine::isFinite() const noexcept {
     if (!isPrepared() || !storage_ ||
         !positiveFinite(damperAmplitudePerSample_) ||
-        damperAmplitudePerSample_ >= 1.0FF) return false;
+        damperAmplitudePerSample_ >= 1.0F) return false;
     for (std::size_t voiceIndex = 0U; voiceIndex < activePolyphony_; ++voiceIndex) {
         const auto& voice = storage_->voices[voiceIndex];
         if (!voice.active) continue;

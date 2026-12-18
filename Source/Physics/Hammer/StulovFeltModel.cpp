@@ -10,8 +10,16 @@ namespace {
     return std::isfinite(value) && value > 0.0F;
 }
 
+[[nodiscard]] bool positiveFinite(double value) noexcept {
+    return std::isfinite(value) && value > 0.0;
+}
+
 [[nodiscard]] bool nonNegativeFinite(float value) noexcept {
     return std::isfinite(value) && value >= 0.0F;
+}
+
+[[nodiscard]] bool nonNegativeFinite(double value) noexcept {
+    return std::isfinite(value) && value >= 0.0;
 }
 
 } // namespace
