@@ -1,6 +1,7 @@
 #include "StringModalModel.h"
 
 #include "InharmonicityModel.h"
+#include "PianoStringLoss.h"
 
 #include <algorithm>
 #include <array>
@@ -87,9 +88,7 @@ const SpatialLookupTable spatialLookup{};
 
 } // namespace
 
-StringModalError StringModalModel::prepare(
-    const StringPhysicalParameters& physicalParameters,
-    const StringModalConfiguration& configuration) noexcept {
+void StringModalModel::clearPreparedState() noexcept {
     modes_ = {};
     activeModeCount_ = 0U;
     sampleRateHz_ = 0.0;
@@ -97,6 +96,59 @@ StringModalError StringModalModel::prepare(
     speakingLengthM_ = 0.0;
     forcePositionM_ = 0.0;
     prepared_ = false;
+}
+
+StringModalError StringModalModel::prepareWithBensaLossPrior(
+    const StringPhysicalParameters& physicalParameters,
+    const StringModalConfiguration& configuration) noexcept {
+    clearPreparedState();
+
+    if (!physicalParameters.isValid()) {
+        return StringModalError::InvalidPhysicalParameters;
+    }
+
+    if (physicalParameters.construction != StringConstruction::PlainSteel) {
+        return StringModalError::UnsupportedLossProfileForConstruction;
+    }
+
+    if (!nonNegativeFinite(configuration.inharmonicityB)) {
+        return StringModalError::InvalidInharmonicity;
+    }
+
+    const auto flexuralFundamental =
+        InharmonicityModel::calculateFlexuralFundamentalHz(
+            physicalParameters.speakingLengthM,
+            physicalParameters.tensionN,
+            physicalParameters.linearDensityKgPerM);
+    if (!flexuralFundamental) {
+        return StringModalError::InvalidPhysicalParameters;
+    }
+
+    const auto measuredFundamental =
+        InharmonicityModel::calculatePartialFrequencyFromFlexuralFundamentalHz(
+            flexuralFundamental.value,
+            configuration.inharmonicityB,
+            1U);
+    if (!measuredFundamental) {
+        return StringModalError::NumericalFailure;
+    }
+
+    const auto loss =
+        PianoStringLoss::fromFundamentalHz(measuredFundamental.value);
+    if (!loss) {
+        return StringModalError::InvalidDamping;
+    }
+
+    auto configured = configuration;
+    configured.sigma0PerSecond = loss.coefficients.sigma0PerSecond;
+    configured.sigma1M2PerSecond = loss.coefficients.sigma1M2PerSecond;
+    return prepare(physicalParameters, configured);
+}
+
+StringModalError StringModalModel::prepare(
+    const StringPhysicalParameters& physicalParameters,
+    const StringModalConfiguration& configuration) noexcept {
+    clearPreparedState();
 
     if (!physicalParameters.isValid()) {
         return StringModalError::InvalidPhysicalParameters;

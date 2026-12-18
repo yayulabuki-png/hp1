@@ -51,10 +51,23 @@ follow a different trend. This profile therefore remains a transferred prior;
 it does not distinguish plain and wound strings, model position-dependent
 bridge impedance, or replace target-instrument decay measurement.
 
-The helper is kept separate from StringModalModel so a prepared voice can
-select loss parameters from the actual fundamental frequency before
-rendering. It does not wire MIDI voices into the JUCE processor; the present
-plugin callback remains a silent shell until the production voice lifecycle
-is implemented.
+The helper is also exposed through
+`StringModalModel::prepareWithBensaLossPrior()`. That preparation method
+derives the actual first stiff-string partial from the supplied inharmonicity
+(B), installs the resulting (sigma_0,sigma_1) values, and prepares the
+modal transitions with those coefficients. It accepts only
+`StringConstruction::PlainSteel`. Wound strings return
+`UnsupportedLossProfileForConstruction` and must retain manually supplied
+or target-instrument-measured loss parameters.
+
+The 88-key integration regression uses the Estonia Parlour scale records to
+determine plain/wound construction and the separate Willey-average B table to
+derive first-mode frequencies. The two source profiles are not merged into a
+single-instrument calibration. The Bensa loss curve remains a transferable
+prior for plain strings, not a measurement of the Estonia piano.
+
+This method does not yet wire MIDI voices into the JUCE processor; the plugin
+callback remains a silent shell until the production voice lifecycle is
+implemented.
 
 Reference PDF: https://www.research.ed.ac.uk/files/11222473/1.1587146.pdf

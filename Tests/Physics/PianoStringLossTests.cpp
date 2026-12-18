@@ -99,21 +99,39 @@ void testAllEightyEightNominalKeysHaveMonotoneLossCoefficients() {
     using physical_piano::physics::string::PianoStringLoss;
 
     const auto scale = PianoScale::estoniaParlour();
-    expect(scale.size() == PianoScale::keyCount,
-           "Estonia reference scale contains all 88 keys");
+    const auto inharmonicity = PianoScale::willeyAverageInharmonicity();
+    expect(scale.size() == PianoScale::keyCount &&
+               inharmonicity.size() == PianoScale::keyCount,
+           "both independent 88-key reference profiles contain every key");
 
     double previousFrequencyHz = 0.0;
     double previousSigma0 = 0.0;
     double previousSigma1 = 0.0;
 
     for (const auto& key : scale) {
-        const auto fundamental =
+        const auto* measuredB = PianoScale::findWilleyByMidiNote(key.midiNote);
+        expect(measuredB != nullptr,
+               "separate Willey average-B value exists for each scale key");
+        if (measuredB == nullptr) {
+            continue;
+        }
+
+        const auto flexuralFundamental =
             InharmonicityModel::calculateFlexuralFundamentalHz(
                 key.speakingLengthM,
                 key.tensionPerStringN,
                 key.linearDensityKgPerM);
+        expect(static_cast<bool>(flexuralFundamental),
+               "each scale row yields an ideal flexible-string fundamental");
+        if (!flexuralFundamental) {
+            continue;
+        }
+
+        const auto fundamental =
+            InharmonicityModel::calculatePartialFrequencyFromFlexuralFundamentalHz(
+                flexuralFundamental.value, measuredB->averageB, 1U);
         expect(static_cast<bool>(fundamental),
-               "each nominal scale row yields a flexible-string fundamental");
+               "the separate average-B value yields a stiff-string first partial");
         if (!fundamental) {
             continue;
         }
@@ -126,7 +144,7 @@ void testAllEightyEightNominalKeysHaveMonotoneLossCoefficients() {
         }
 
         expect(fundamental.value > previousFrequencyHz,
-               "nominal fundamental increases across the 88-key scale");
+               "stiff-string first-mode frequency increases across the 88-key scale");
         expect(loss.coefficients.sigma0PerSecond > previousSigma0,
                "sigma0 increases across the 88-key scale");
         expect(loss.coefficients.sigma1M2PerSecond > previousSigma1,

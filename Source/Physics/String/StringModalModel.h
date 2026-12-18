@@ -14,6 +14,7 @@ enum class StringModalError {
     InvalidModeCount,
     InvalidInharmonicity,
     InvalidDamping,
+    UnsupportedLossProfileForConstruction,
     InvalidPosition,
     InvalidContactWidth,
     NoModesBelowNyquist,
@@ -53,6 +54,14 @@ public:
     // Call outside the audio callback. Frequencies, shapes, damping, exact
     // one-sample transitions, and spatial-lookup tables are prepared here.
     [[nodiscard]] StringModalError prepare(
+        const StringPhysicalParameters& physicalParameters,
+        const StringModalConfiguration& configuration) noexcept;
+
+    // Explicitly applies Bensa et al.'s empirical loss fit to plain steel
+    // strings. Wound strings are rejected because the source paper reports a
+    // different loss trend for wrapped bass strings. Inharmonicity B must be
+    // supplied independently (for this reference package, Willey-average B).
+    [[nodiscard]] StringModalError prepareWithBensaLossPrior(
         const StringPhysicalParameters& physicalParameters,
         const StringModalConfiguration& configuration) noexcept;
 
@@ -107,6 +116,7 @@ private:
         double& projection) const noexcept;
 
     [[nodiscard]] double calculateStoredEnergyJ() const noexcept;
+    void clearPreparedState() noexcept;
 
     std::array<ModeState, maximumModeCount> modes_{};
     std::size_t activeModeCount_{};

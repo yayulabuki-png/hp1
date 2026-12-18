@@ -1,5 +1,6 @@
 #include "../../Source/Calibration/PianoScale.h"
 #include "../../Source/Physics/String/InharmonicityModel.h"
+#include "../../Source/Physics/String/PianoStringLoss.h"
 #include "../../Source/Physics/String/StringModalModel.h"
 
 #include <algorithm>
@@ -366,6 +367,118 @@ void testFiniteWidthModalProjectionAndEndClipping() {
            "rejected contact widths do not corrupt modal state");
 }
 
+void testBensaLossPriorAppliesOnlyToPlainStrings() {
+    using physical_piano::calibration::PianoScale;
+    using physical_piano::physics::string::InharmonicityModel;
+    using physical_piano::physics::string::PianoStringLoss;
+    using physical_piano::physics::string::StringConstruction;
+    using physical_piano::physics::string::StringModalConfiguration;
+    using physical_piano::physics::string::StringModalError;
+    using physical_piano::physics::string::StringModalModel;
+    using physical_piano::physics::string::StringPhysicalParameters;
+
+    const auto scale = PianoScale::estoniaParlour();
+    const auto averageB = PianoScale::willeyAverageInharmonicity();
+    expect(scale.size() == PianoScale::keyCount &&
+               averageB.size() == PianoScale::keyCount,
+           "independent Estonia scale and Willey B profiles both have 88 rows");
+
+    std::size_t plainStringCount = 0U;
+    std::size_t woundStringCount = 0U;
+
+    for (const auto& key : scale) {
+        const auto parameters =
+            StringPhysicalParameters::fromNominalCourseRecord(key, 0U);
+        const auto* bRecord = PianoScale::findWilleyByMidiNote(key.midiNote);
+        expect(parameters.has_value(),
+               "every nominal scale record converts to valid string parameters");
+        expect(bRecord != nullptr,
+               "every note has a separately sourced average-B reference");
+        if (!parameters || bRecord == nullptr) {
+            continue;
+        }
+
+        const double strikePositionRatio =
+            key.hammerStrikeDistanceFromNearEndM / key.speakingLengthM;
+        const StringModalConfiguration configuration{
+            48000.0,
+            24U,
+            bRecord->averageB,
+            0.0,
+            0.0,
+            strikePositionRatio,
+            0.5
+        };
+
+        StringModalModel model;
+        const auto error =
+            model.prepareWithBensaLossPrior(*parameters, configuration);
+
+        if (parameters->construction == StringConstruction::Wound) {
+            ++woundStringCount;
+            expect(error == StringModalError::UnsupportedLossProfileForConstruction,
+                   "Bensa loss prior is refused for wound-string construction");
+            expect(!model.isPrepared(),
+                   "rejected wound-string prior leaves the model unprepared");
+            continue;
+        }
+
+        ++plainStringCount;
+        expect(error == StringModalError::None,
+               "Bensa loss prior prepares a plain-steel string");
+        if (error != StringModalError::None) {
+            continue;
+        }
+
+        const auto flexuralFundamental =
+            InharmonicityModel::calculateFlexuralFundamentalHz(
+                parameters->speakingLengthM,
+                parameters->tensionN,
+                parameters->linearDensityKgPerM);
+        expect(static_cast<bool>(flexuralFundamental),
+               "plain string ideal fundamental is valid");
+        if (!flexuralFundamental) {
+            continue;
+        }
+
+        const auto firstPartial =
+            InharmonicityModel::calculatePartialFrequencyFromFlexuralFundamentalHz(
+                flexuralFundamental.value, bRecord->averageB, 1U);
+        expect(static_cast<bool>(firstPartial),
+               "plain string first stiff partial is valid");
+        if (!firstPartial) {
+            continue;
+        }
+
+        const auto loss = PianoStringLoss::fromFundamentalHz(firstPartial.value);
+        expect(static_cast<bool>(loss),
+               "plain string has valid frequency-dependent loss coefficients");
+        if (!loss) {
+            continue;
+        }
+
+        constexpr double pi = 3.141592653589793238462643383279502884;
+        const double firstModeWaveNumber =
+            pi / parameters->speakingLengthM;
+        const double expectedDamping =
+            loss.coefficients.sigma0PerSecond +
+            loss.coefficients.sigma1M2PerSecond *
+                firstModeWaveNumber * firstModeWaveNumber;
+
+        expectNear(model.getModeFrequencyHz(0U), firstPartial.value, 1.0e-9,
+                   "modal model uses the same actual fundamental used for Bensa loss");
+        expectNear(model.getModeDampingPerSecond(0U), expectedDamping, 1.0e-9,
+                   "modal model installs the Bensa sigma0 and sigma1 coefficients");
+        expect(model.isPrepared() && model.isFinite(),
+               "loss-profiled plain-string modal model is prepared and finite");
+    }
+
+    expect(plainStringCount == 63U,
+           "the Estonia reference contains 63 plain-steel note records");
+    expect(woundStringCount == 25U,
+           "the Estonia reference contains 25 wound bass note records");
+}
+
 void testInvalidConfigurationAndForceAreRejected() {
     using physical_piano::physics::string::StringModalError;
     using physical_piano::physics::string::StringModalModel;
@@ -420,6 +533,7 @@ int main() {
     testCriticalAndOverdampedTransitions();
     testAll88KeyReferenceProfileCanBePrepared();
     testFiniteWidthModalProjectionAndEndClipping();
+    testBensaLossPriorAppliesOnlyToPlainStrings();
     testInvalidConfigurationAndForceAreRejected();
 
     if (failures != 0) {
