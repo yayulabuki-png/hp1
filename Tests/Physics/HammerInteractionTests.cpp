@@ -263,9 +263,15 @@ void testOneHammerCouplesThreeIndependentStrings() {
 
     for (int index = 0; index < 1200; ++index) {
         sample = coupler.processSample();
-        expect(static_cast<bool>(sample),
-               "shared hammer/string sample advances without numerical failure");
         if (!sample) {
+            std::cerr << "Hammer sample failure at step " << index
+                      << ", error=" << static_cast<int>(sample.error)
+                      << ", hammerPosition=" << coupler.getHammerPositionM()
+                      << ", hammerVelocity=" << coupler.getHammerVelocityMPerSecond()
+                      << ", couplerFinite=" << (coupler.isFinite() ? "true" : "false")
+                      << '\\n';
+            expect(false,
+                   "shared hammer/string sample advances without numerical failure");
             break;
         }
 
