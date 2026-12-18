@@ -70,12 +70,12 @@ The current contact coupling is a staggered, beginning-of-sample force evaluatio
 This is a practical first real-time coupling layer, not a fully implicit reciprocal contact solve. It therefore reports a discrete energy-balance residual:
 
 ```text
-residual = initial hammer kinetic energy
+residual = initial hammer kinetic energy + initial string modal energy
            - current stored mechanical/felt energy
            - accumulated estimated felt dissipation
 ```
 
-The dissipation accumulator uses a trapezoidal average of the beginning/end Stulov dissipation rates. The residual is diagnostic and is not expected to be identically zero under the current staggered coupling. It must be characterized against time-step refinement before any research-audit passivity claim is made.
+The dissipation accumulator uses a trapezoidal average of the beginning/end Stulov dissipation rates. The baseline includes string modal energy already present at strike time, so repeated notes do not incorrectly treat an already-vibrating string as an energy-free initial state. The residual is diagnostic and is not expected to be identically zero under the current staggered coupling. It must be characterized against time-step refinement before any research-audit passivity claim is made.
 
 ## Calibration status
 
