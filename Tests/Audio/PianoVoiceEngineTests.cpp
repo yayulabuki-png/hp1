@@ -57,32 +57,41 @@ void testSustainPedalAndRepeatedNotes() {
     for (int i = 0; i < 40000; ++i) static_cast<void>(engine.processSample());
     expect(engine.getActiveVoiceCount() == 0U, "pedal-up damps all released notes");
 }
-void testPolyphonyAndVoiceStealing() {
+void testSelectablePolyphonyAndVoiceStealing() {
     using namespace physical_piano::audio;
-    PianoVoiceEngine engine;
-    expect(engine.prepare(96000.0, 16U) == PianoVoiceEngineError::None,
-           "voice engine prepares at 96 kHz");
-    for (int note = 48; note < 48 + static_cast<int>(PianoVoiceEngine::maximumPolyphony); ++note)
-        expect(engine.noteOn(note, 90) == PianoVoiceEngineError::None,
-               "note can start in the fixed voice pool");
-    expect(engine.getActiveVoiceCount() == PianoVoiceEngine::maximumPolyphony,
-           "voice pool reaches advertised polyphony");
-    expect(engine.noteOn(80, 100) == PianoVoiceEngineError::None,
-           "additional note reuses the oldest slot");
-    expect(engine.getActiveVoiceCount() == PianoVoiceEngine::maximumPolyphony,
-           "voice stealing does not exceed fixed polyphony");
-    engine.noteOff(80);
-    for (int i = 0; i < 80000; ++i) static_cast<void>(engine.processSample());
-    expect(engine.getActiveVoiceCount() == PianoVoiceEngine::maximumPolyphony - 1U,
-           "replacement voice retires after note-off");
+    for (const auto capacity : PianoVoiceEngine::polyphonyOptions) {
+        PianoVoiceEngine engine;
+        expect(engine.prepare(96000.0, 8U, capacity) == PianoVoiceEngineError::None,
+               "voice engine prepares at each supported polyphony");
+        expect(engine.getPolyphony() == capacity,
+               "selected polyphony is retained");
+        for (std::size_t voice = 0U; voice < capacity; ++voice)
+            expect(engine.noteOn(60, 90) == PianoVoiceEngineError::None,
+                   "repeated MIDI notes fill the selected fixed pool");
+        expect(engine.getActiveVoiceCount() == capacity,
+               "active voice count reaches selected capacity");
+        expect(engine.noteOn(61, 100) == PianoVoiceEngineError::None,
+               "additional note steals the oldest voice");
+        expect(engine.getActiveVoiceCount() == capacity,
+               "voice stealing never exceeds selected capacity");
+        expect(engine.setPolyphony(64U), "capacity can be reduced at a block boundary");
+        expect(engine.getPolyphony() == 64U,
+               "reduced capacity is active immediately");
+        expect(engine.getActiveVoiceCount() <= 64U,
+               "voices above a reduced capacity are retired");
+        expect(!engine.setPolyphony(96U),
+               "unsupported intermediate capacities are rejected");
+    }
 }
 void testInvalidMidiInputsAreRejected() {
     using namespace physical_piano::audio;
     PianoVoiceEngine engine;
     expect(engine.noteOn(60, 100) == PianoVoiceEngineError::EngineNotPrepared,
            "note-on before preparation is rejected");
-    expect(engine.prepare(192000.0, 64U) == PianoVoiceEngineError::None,
+    expect(engine.prepare(192000.0, 64U, 64U) == PianoVoiceEngineError::None,
            "voice engine prepares at 192 kHz");
+    expect(engine.prepare(48000.0, 16U, 96U) == PianoVoiceEngineError::InvalidPolyphony,
+           "unsupported polyphony is rejected during preparation");
     expect(engine.noteOn(20, 100) == PianoVoiceEngineError::InvalidMidiNote,
            "notes below piano range are rejected");
     expect(engine.noteOn(109, 100) == PianoVoiceEngineError::InvalidMidiNote,
@@ -99,7 +108,7 @@ int main() {
     testAll88TemplatesPrepareAndRemainFinite();
     testMidiNoteOnRendersAndNoteOffDamps();
     testSustainPedalAndRepeatedNotes();
-    testPolyphonyAndVoiceStealing();
+    testSelectablePolyphonyAndVoiceStealing();
     testInvalidMidiInputsAreRejected();
     if (failures != 0) {
         std::cerr << failures << " voice-engine test(s) failed.\n";

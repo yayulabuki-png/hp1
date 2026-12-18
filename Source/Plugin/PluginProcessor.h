@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "../Audio/PianoVoiceEngine.h"
+#include <atomic>
 class PhysicalPianoAudioProcessor final : public juce::AudioProcessor {
 public:
     PhysicalPianoAudioProcessor();
@@ -23,11 +24,15 @@ public:
     bool supportsDoublePrecisionProcessing() const override;
     bool hasEditor() const override;
     juce::AudioProcessorEditor* createEditor() override;
+    juce::AudioProcessorValueTreeState& getParameters() noexcept;
     void getStateInformation(juce::MemoryBlock& destinationData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     template <typename SampleType>
     void processBlockImpl(juce::AudioBuffer<SampleType>& buffer, juce::MidiBuffer& midiMessages);
+    juce::AudioProcessorValueTreeState parameters_;
+    std::atomic<float>* polyphonyChoiceValue_{};
     physical_piano::audio::PianoVoiceEngine voiceEngine_{};
     double preparedSampleRateHz_{};
     int preparedMaximumBlockSize_{};

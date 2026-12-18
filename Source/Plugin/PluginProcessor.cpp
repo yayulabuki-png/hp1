@@ -4,7 +4,23 @@
 #include <array>
 PhysicalPianoAudioProcessor::PhysicalPianoAudioProcessor()
     : juce::AudioProcessor(BusesProperties()
-          .withOutput("Output", juce::AudioChannelSet::stereo(), true)) {}
+          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      parameters_(*this, nullptr, "PARAMETERS", createParameterLayout()) {
+    polyphonyChoiceValue_ = parameters_.getRawParameterValue("polyphony");
+}
+juce::AudioProcessorValueTreeState::ParameterLayout
+PhysicalPianoAudioProcessor::createParameterLayout() {
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{"polyphony", 1},
+        "Polyphony",
+        juce::StringArray{"64", "128", "256", "384"},
+        0));
+    return layout;
+}
+juce::AudioProcessorValueTreeState& PhysicalPianoAudioProcessor::getParameters() noexcept {
+    return parameters_;
+}
 const juce::String PhysicalPianoAudioProcessor::getName() const { return JucePlugin_Name; }
 bool PhysicalPianoAudioProcessor::acceptsMidi() const { return true; }
 bool PhysicalPianoAudioProcessor::producesMidi() const { return false; }
@@ -23,8 +39,16 @@ void PhysicalPianoAudioProcessor::prepareToPlay(double sampleRate, int maximumEx
     preparedSampleRateHz_ = 0.0;
     preparedMaximumBlockSize_ = 0;
     voiceEngine_.reset();
+    const auto optionIndex = std::clamp(
+        static_cast<int>(std::lround(polyphonyChoiceValue_->load(std::memory_order_relaxed))),
+        0, 3);
+    const auto selectedPolyphony =
+        physical_piano::audio::PianoVoiceEngine::polyphonyOptions[
+            static_cast<std::size_t>(optionIndex)];
     const auto error = voiceEngine_.prepare(
-        sampleRate, physical_piano::audio::PianoVoiceEngine::defaultModeCount);
+        sampleRate,
+        physical_piano::audio::PianoVoiceEngine::defaultModeCount,
+        selectedPolyphony);
     if (error == physical_piano::audio::PianoVoiceEngineError::None) {
         preparedSampleRateHz_ = sampleRate;
         preparedMaximumBlockSize_ = maximumExpectedSamplesPerBlock;
@@ -45,6 +69,13 @@ void PhysicalPianoAudioProcessor::processBlockImpl(
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
     if (!voiceEngine_.isPrepared()) return;
+    // One atomic parameter read per callback; changing capacity never reallocates.
+    const auto optionIndex = std::clamp(
+        static_cast<int>(std::lround(polyphonyChoiceValue_->load(std::memory_order_relaxed))),
+        0, 3);
+    static_cast<void>(voiceEngine_.setPolyphony(
+        physical_piano::audio::PianoVoiceEngine::polyphonyOptions[
+            static_cast<std::size_t>(optionIndex)]));
     const int sampleCount = buffer.getNumSamples();
     const int channelCount = std::min(buffer.getNumChannels(), 2);
     std::array<SampleType*, 2U> channels{};
@@ -88,10 +119,14 @@ juce::AudioProcessorEditor* PhysicalPianoAudioProcessor::createEditor() {
     return new PhysicalPianoAudioProcessorEditor(*this);
 }
 void PhysicalPianoAudioProcessor::getStateInformation(juce::MemoryBlock& destinationData) {
-    destinationData.reset();
+    const auto state = parameters_.copyState();
+    std::unique_ptr<juce::XmlElement> xml(state.createXml());
+    copyXmlToBinary(*xml, destinationData);
 }
 void PhysicalPianoAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
-    juce::ignoreUnused(data, sizeInBytes);
+    std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
+    if (xml && xml->hasTagName(parameters_.state.getType()))
+        parameters_.replaceState(juce::ValueTree::fromXml(*xml));
 }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
     return new PhysicalPianoAudioProcessor();

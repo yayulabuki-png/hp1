@@ -14,6 +14,10 @@ public:
 
 private:
     juce::Label statusLabel_;
+    juce::Label polyphonyLabel_;
+    juce::ComboBox polyphonySelector_;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
+        polyphonyAttachment_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysicalPianoAudioProcessorEditor)
 };

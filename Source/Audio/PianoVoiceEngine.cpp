@@ -12,7 +12,8 @@ namespace {
 }
 }
 PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
-    std::size_t requestedModeCount) noexcept {
+    std::size_t requestedModeCount,
+    std::size_t requestedPolyphony) noexcept {
     reset();
     prepared_ = false;
     preparedNoteCount_ = 0U;
@@ -24,6 +25,10 @@ PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
     if (requestedModeCount == 0U ||
         requestedModeCount > physics::string::StringModalModel::maximumModeCount)
         return PianoVoiceEngineError::InvalidModeCount;
+    bool validPolyphony = false;
+    for (const auto option : polyphonyOptions)
+        validPolyphony = validPolyphony || requestedPolyphony == option;
+    if (!validPolyphony) return PianoVoiceEngineError::InvalidPolyphony;
 
     // [RT-SAFETY] This is the sole allocation for the note templates and voice
     // pool. prepare() runs outside processBlock(); no allocation is performed
@@ -109,6 +114,7 @@ PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
         sampleRateHz_ = 0.0;
         return PianoVoiceEngineError::InvalidSampleRate;
     }
+    activePolyphony_ = requestedPolyphony;
     prepared_ = true;
     return PianoVoiceEngineError::None;
 }
@@ -117,6 +123,24 @@ void PianoVoiceEngine::reset() noexcept {
         for (auto& voice : storage_->voices) clearVoice(voice);
     sustainPedalDown_ = false;
     startOrderCounter_ = 0U;
+}
+bool PianoVoiceEngine::setPolyphony(std::size_t requestedPolyphony) noexcept {
+    if (!prepared_ || !storage_) return false;
+    bool valid = false;
+    for (const auto option : polyphonyOptions)
+        valid = valid || requestedPolyphony == option;
+    if (!valid) return false;
+    if (requestedPolyphony < activePolyphony_) {
+        // Hard ceiling: retire slots outside the selected capacity at this
+        // block boundary, so the next block cannot exceed the requested load.
+        for (std::size_t i = requestedPolyphony; i < activePolyphony_; ++i)
+            clearVoice(storage_->voices[i]);
+    }
+    activePolyphony_ = requestedPolyphony;
+    return true;
+}
+std::size_t PianoVoiceEngine::getPolyphony() const noexcept {
+    return activePolyphony_;
 }
 PianoVoiceEngineError PianoVoiceEngine::noteOn(int midiNote, int velocity) noexcept {
     if (!prepared_) return PianoVoiceEngineError::EngineNotPrepared;
@@ -170,7 +194,8 @@ PianoVoiceEngineError PianoVoiceEngine::noteOn(int midiNote, int velocity) noexc
 void PianoVoiceEngine::noteOff(int midiNote) noexcept {
     if (!storage_) return;
     Voice* mostRecent = nullptr;
-    for (auto& voice : storage_->voices) {
+    for (std::size_t i = 0U; i < activePolyphony_; ++i) {
+        auto& voice = storage_->voices[i];
         if (voice.active && voice.keyDown && voice.midiNote == midiNote &&
             (mostRecent == nullptr || voice.startOrder > mostRecent->startOrder))
             mostRecent = &voice;
@@ -183,14 +208,17 @@ void PianoVoiceEngine::setSustainPedal(bool down) noexcept {
     if (sustainPedalDown_ == down) return;
     sustainPedalDown_ = down;
     if (!sustainPedalDown_ && storage_) {
-        for (auto& voice : storage_->voices)
+        for (std::size_t i = 0U; i < activePolyphony_; ++i) {
+            auto& voice = storage_->voices[i];
             if (voice.active && !voice.keyDown) beginDamperRelease(voice);
+        }
     }
 }
 double PianoVoiceEngine::processSample() noexcept {
     if (!prepared_ || !storage_) return 0.0;
     double mixedVelocity = 0.0;
-    for (auto& voice : storage_->voices) {
+    for (std::size_t voiceIndex = 0U; voiceIndex < activePolyphony_; ++voiceIndex) {
+        auto& voice = storage_->voices[voiceIndex];
         if (!voice.active) continue;
         if (voice.hammer.isActive()) {
             if (!voice.hammer.processSample()) {
@@ -254,7 +282,8 @@ bool PianoVoiceEngine::isFinite() const noexcept {
     if (!isPrepared() || !storage_ ||
         !positiveFinite(damperAmplitudePerSample_) ||
         damperAmplitudePerSample_ >= 1.0) return false;
-    for (const auto& voice : storage_->voices) {
+    for (std::size_t voiceIndex = 0U; voiceIndex < activePolyphony_; ++voiceIndex) {
+        const auto& voice = storage_->voices[voiceIndex];
         if (!voice.active) continue;
         if (voice.stringCount == 0U || voice.stringCount > maximumStringsPerCourse ||
             !voice.hammer.isFinite()) return false;
@@ -268,28 +297,34 @@ std::size_t PianoVoiceEngine::getPreparedNoteCount() const noexcept { return pre
 std::size_t PianoVoiceEngine::getActiveVoiceCount() const noexcept {
     if (!storage_) return 0U;
     std::size_t count = 0U;
-    for (const auto& voice : storage_->voices) count += voice.active ? 1U : 0U;
+    for (std::size_t i = 0U; i < activePolyphony_; ++i)
+        count += storage_->voices[i].active ? 1U : 0U;
     return count;
 }
 PianoVoiceEngine::Voice* PianoVoiceEngine::acquireVoice() noexcept {
     if (!storage_) return nullptr;
-    for (auto& voice : storage_->voices) if (!voice.active) return &voice;
+    for (std::size_t i = 0U; i < activePolyphony_; ++i)
+        if (!storage_->voices[i].active) return &storage_->voices[i];
     Voice* candidate = nullptr;
-    for (auto& voice : storage_->voices) {
+    for (std::size_t i = 0U; i < activePolyphony_; ++i) {
+        auto& voice = storage_->voices[i];
         if (voice.damperEngaged &&
             (candidate == nullptr || voice.startOrder < candidate->startOrder))
             candidate = &voice;
     }
     if (candidate != nullptr) return candidate;
-    for (auto& voice : storage_->voices) {
+    for (std::size_t i = 0U; i < activePolyphony_; ++i) {
+        auto& voice = storage_->voices[i];
         if (!voice.keyDown &&
             (candidate == nullptr || voice.startOrder < candidate->startOrder))
             candidate = &voice;
     }
     if (candidate != nullptr) return candidate;
-    for (auto& voice : storage_->voices)
+    for (std::size_t i = 0U; i < activePolyphony_; ++i) {
+        auto& voice = storage_->voices[i];
         if (candidate == nullptr || voice.startOrder < candidate->startOrder)
             candidate = &voice;
+    }
     return candidate;
 }
 void PianoVoiceEngine::clearVoice(Voice& voice) noexcept {
