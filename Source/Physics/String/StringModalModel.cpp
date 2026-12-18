@@ -9,7 +9,49 @@
 #include <cmath>
 #include <limits>
 
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    #include <intrin.h>
+#endif
+
 namespace physical_piano::physics::string {
+
+namespace detail {
+
+bool cpuSupportsAvx2() noexcept {
+    // Cached feature probe is first executed from prepare(), never from the
+    // sample loop or the JUCE audio callback.
+    static const bool supported = []() noexcept {
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+        int registers[4]{};
+        __cpuid(registers, 1);
+        constexpr int osxsaveBit = 1 << 27;
+        constexpr int avxBit = 1 << 28;
+        if ((registers[2] & (osxsaveBit | avxBit)) !=
+            (osxsaveBit | avxBit)) {
+            return false;
+        }
+
+        const unsigned __int64 xcr0 = _xgetbv(0);
+        if ((xcr0 & 0x6U) != 0x6U) {
+            return false;
+        }
+
+        __cpuidex(registers, 7, 0);
+        constexpr int avx2Bit = 1 << 5;
+        return (registers[1] & avx2Bit) != 0;
+#elif (defined(__GNUC__) || defined(__clang__)) && \
+      (defined(__x86_64__) || defined(__i386__))
+        __builtin_cpu_init();
+        return __builtin_cpu_supports("avx2");
+#else
+        return false;
+#endif
+    }();
+    return supported;
+}
+
+} // namespace detail
+
 namespace {
 
 constexpr double pi = 3.141592653589793238462643383279502884;
