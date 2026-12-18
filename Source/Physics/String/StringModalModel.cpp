@@ -88,6 +88,7 @@ constexpr float spatialLookupMaximumPhase = 64.0F * pi;
 struct SpatialLookupTable final {
     std::array<float, spatialLookupIntervals + 1U> sine{};
     std::array<float, spatialLookupIntervals + 1U> cosine{};
+    std::array<float, spatialLookupIntervals + 1U> sinc{};
 
     SpatialLookupTable() noexcept {
         for (std::size_t index = 0U;
@@ -99,7 +100,39 @@ struct SpatialLookupTable final {
                 static_cast<float>(spatialLookupIntervals);
             sine[index] = std::sin(phase);
             cosine[index] = std::cos(phase);
+            sinc[index] = index == 0U ? 1.0F : sine[index] / phase;
         }
+    }
+
+    [[nodiscard]] bool lookupSinc(
+        float phase,
+        float& sincValue) const noexcept {
+        sincValue = 0.0F;
+        if (!nonNegativeFinite(phase) ||
+            phase > spatialLookupMaximumPhase + 1.0e-6F) {
+            return false;
+        }
+
+        const float boundedPhase =
+            std::min(phase, spatialLookupMaximumPhase);
+        const float tablePosition =
+            boundedPhase *
+            static_cast<float>(spatialLookupIntervals) /
+            spatialLookupMaximumPhase;
+        const auto lowerIndex = static_cast<std::size_t>(tablePosition);
+
+        if (lowerIndex >= spatialLookupIntervals) {
+            sincValue = sinc.back();
+            return std::isfinite(sincValue);
+        }
+
+        const float fraction =
+            tablePosition - static_cast<float>(lowerIndex);
+        const float inverseFraction = 1.0F - fraction;
+        sincValue =
+            inverseFraction * sinc[lowerIndex] +
+            fraction * sinc[lowerIndex + 1U];
+        return std::isfinite(sincValue);
     }
 
     [[nodiscard]] bool lookup(
@@ -427,9 +460,15 @@ StringModalSample StringModalModel::processSample(
         return {StringModalError::InvalidContactWidth};
     }
 
+    ContactGeometry contactGeometry{};
+    if (!calculateContactGeometry(contactHalfWidthM, contactGeometry)) {
+        reset();
+        return {StringModalError::NumericalFailure};
+    }
+
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
         if (!calculateModalForceProjection(
-                index, contactHalfWidthM, forceProjection_[index])) {
+                index, contactGeometry, forceProjection_[index])) {
             reset();
             return {StringModalError::NumericalFailure};
         }
@@ -524,14 +563,14 @@ float StringModalModel::getModeDampingPerSecond(
 float StringModalModel::getModeForceProjection(
     std::size_t zeroBasedMode,
     float contactHalfWidthM) const noexcept {
-    if (zeroBasedMode >= activeModeCount_ ||
-        !nonNegativeFinite(contactHalfWidthM)) {
+    if (zeroBasedMode >= activeModeCount_) {
         return 0.0F;
     }
 
+    ContactGeometry geometry{};
     float projection{};
-    return calculateModalForceProjection(
-        zeroBasedMode, contactHalfWidthM, projection)
+    return calculateContactGeometry(contactHalfWidthM, geometry) &&
+           calculateModalForceProjection(zeroBasedMode, geometry, projection)
         ? projection
         : 0.0F;
 }
@@ -595,60 +634,76 @@ bool StringModalModel::usesAvx2Kernel() const noexcept {
     return avx2Enabled_;
 }
 
-bool StringModalModel::calculateModalForceProjection(
-    std::size_t modeIndex,
+bool StringModalModel::calculateContactGeometry(
     float contactHalfWidthM,
-    float& projection) const noexcept {
-    projection = 0.0F;
-    if (modeIndex >= activeModeCount_ ||
-        !nonNegativeFinite(contactHalfWidthM) ||
+    ContactGeometry& geometry) const noexcept {
+    geometry = {};
+    if (!prepared_ || !nonNegativeFinite(contactHalfWidthM) ||
         !positiveFinite(speakingLengthM_) ||
         !positiveFinite(forcePositionM_)) {
         return false;
     }
 
     if (contactHalfWidthM == 0.0F) {
-        projection = forceShape_[modeIndex];
+        geometry.pointForce = true;
+        geometry.interior = true;
         return true;
     }
 
     const float leftUnclipped = forcePositionM_ - contactHalfWidthM;
     const float rightUnclipped = forcePositionM_ + contactHalfWidthM;
-    const float left = std::max(0.0F, leftUnclipped);
-    const float right = std::min(speakingLengthM_, rightUnclipped);
-    const float span = right - left;
+    geometry.leftM = std::max(0.0F, leftUnclipped);
+    geometry.rightM = std::min(speakingLengthM_, rightUnclipped);
+    geometry.spanM = geometry.rightM - geometry.leftM;
+    geometry.halfWidthM = contactHalfWidthM;
+    geometry.interior =
+        leftUnclipped >= 0.0F && rightUnclipped <= speakingLengthM_;
+    return positiveFinite(geometry.spanM);
+}
 
-    if (!positiveFinite(span)) {
+bool StringModalModel::calculateModalForceProjection(
+    std::size_t modeIndex,
+    const ContactGeometry& geometry,
+    float& projection) const noexcept {
+    projection = 0.0F;
+    if (modeIndex >= activeModeCount_) {
         return false;
     }
 
-    const float waveNumber = waveNumberRadPerM_[modeIndex];
-    if (leftUnclipped >= 0.0F && rightUnclipped <= speakingLengthM_) {
-        const float phase = waveNumber * contactHalfWidthM;
-        float sineValue{};
-        float cosineUnused{};
-        if (!spatialLookup.lookup(phase, sineValue, cosineUnused)) {
-            return false;
-        }
+    if (geometry.pointForce) {
+        projection = forceShape_[modeIndex];
+        return true;
+    }
 
+    const float waveNumber = waveNumberRadPerM_[modeIndex];
+    if (geometry.interior) {
+        const float phase = waveNumber * geometry.halfWidthM;
         float sinc{};
-        if (std::abs(phase) < 1.0e-6F) {
+        if (phase <= 1.0F) {
             const float phaseSquared = phase * phase;
-            sinc = 1.0F - phaseSquared / 6.0F +
-                   phaseSquared * phaseSquared / 120.0F;
-        } else {
-            sinc = sineValue / phase;
+            const float phaseFourth = phaseSquared * phaseSquared;
+            const float phaseSixth = phaseFourth * phaseSquared;
+            const float phaseEighth = phaseFourth * phaseFourth;
+            const float phaseTenth = phaseEighth * phaseSquared;
+            sinc =
+                1.0F - phaseSquared / 6.0F +
+                phaseFourth / 120.0F -
+                phaseSixth / 5040.0F +
+                phaseEighth / 362880.0F -
+                phaseTenth / 39916800.0F;
+        } else if (!spatialLookup.lookupSinc(phase, sinc)) {
+            return false;
         }
         projection = forceShape_[modeIndex] * sinc;
         return std::isfinite(projection);
     }
 
-    const float leftPhase = waveNumber * left;
-    const float rightPhase = waveNumber * right;
+    const float leftPhase = waveNumber * geometry.leftM;
+    const float rightPhase = waveNumber * geometry.rightM;
     float leftSine{};
     float leftCosine{};
     float rightSine{};
-    float rightCosine;
+    float rightCosine{};
     if (!spatialLookup.lookup(leftPhase, leftSine, leftCosine) ||
         !spatialLookup.lookup(rightPhase, rightSine, rightCosine)) {
         return false;
@@ -656,7 +711,7 @@ bool StringModalModel::calculateModalForceProjection(
 
     projection =
         (leftCosine - rightCosine) /
-        (waveNumber * span);
+        (waveNumber * geometry.spanM);
     return std::isfinite(projection);
 }
 

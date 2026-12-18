@@ -100,13 +100,26 @@ public:
     [[nodiscard]] bool usesAvx2Kernel() const noexcept;
 
 private:
+    struct ContactGeometry final {
+        float halfWidthM{};
+        float leftM{};
+        float rightM{};
+        float spanM{};
+        bool pointForce{};
+        bool interior{};
+    };
+
+    [[nodiscard]] bool calculateContactGeometry(
+        float contactHalfWidthM,
+        ContactGeometry& geometry) const noexcept;
+
     [[nodiscard]] bool advanceModeExactly(
         std::size_t modeIndex,
         float appliedModalForceN) noexcept;
 
     [[nodiscard]] bool calculateModalForceProjection(
         std::size_t modeIndex,
-        float contactHalfWidthM,
+        const ContactGeometry& geometry,
         float& projection) const noexcept;
 
     [[nodiscard]] float calculateStoredEnergyJ() const noexcept;

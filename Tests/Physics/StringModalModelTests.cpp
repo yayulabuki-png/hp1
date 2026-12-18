@@ -315,6 +315,16 @@ void testFiniteWidthModalProjectionAndEndClipping() {
     expectNear(actualInterior, expectedInterior, 1.0e-6,
                "interior window projection equals point shape times sinc");
 
+    constexpr float tableBranchHalfWidthM = 0.020F;
+    const double tableBranchPhase =
+        static_cast<double>(waveNumber) * tableBranchHalfWidthM;
+    const double expectedTableBranch =
+        pointProjection * std::sin(tableBranchPhase) / tableBranchPhase;
+    const double actualTableBranch =
+        a0Model.getModeForceProjection(modeIndex, tableBranchHalfWidthM);
+    expectNear(actualTableBranch, expectedTableBranch, 2.0e-6,
+               "interior sinc lookup table agrees with the analytical sinc");
+
     const auto* c8Record = PianoScale::findEstoniaByMidiNote(108);
     expect(c8Record != nullptr, "C8 reference scale row exists");
     if (c8Record == nullptr) {
