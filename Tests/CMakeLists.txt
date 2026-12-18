@@ -30,6 +30,22 @@ add_test(
     COMMAND PhysicalPianoInharmonicityTests
 )
 
+add_executable(PhysicalPianoStringLossTests
+    Physics/PianoStringLossTests.cpp
+)
+
+target_link_libraries(PhysicalPianoStringLossTests
+    PRIVATE
+        PhysicalPianoCore
+)
+
+target_compile_features(PhysicalPianoStringLossTests PRIVATE cxx_std_20)
+
+add_test(
+    NAME PhysicalPiano.StringLoss
+    COMMAND PhysicalPianoStringLossTests
+)
+
 add_executable(PhysicalPianoStringModalTests
     Physics/StringModalModelTests.cpp
 )
@@ -65,6 +81,7 @@ add_test(
 if(MSVC)
     target_compile_options(PhysicalPianoReferenceDataTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
     target_compile_options(PhysicalPianoInharmonicityTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    target_compile_options(PhysicalPianoStringLossTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
     target_compile_options(PhysicalPianoStringModalTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
     target_compile_options(PhysicalPianoHammerInteractionTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()

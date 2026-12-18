@@ -21,6 +21,7 @@ add_library(PhysicalPianoCore STATIC
     Source/Calibration/PianoScale.cpp
     Source/Physics/String/StringPhysicalParameters.cpp
     Source/Physics/String/InharmonicityModel.cpp
+    Source/Physics/String/PianoStringLoss.cpp
     Source/Physics/String/StringModalModel.cpp
     Source/Physics/Hammer/HammerCrownModel.cpp
     Source/Physics/Hammer/StulovFeltCalibration.cpp
