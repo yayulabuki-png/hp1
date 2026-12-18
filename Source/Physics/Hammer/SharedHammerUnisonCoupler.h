@@ -28,17 +28,17 @@ enum class SharedHammerError {
 
 struct SharedHammerSample final {
     SharedHammerError error{SharedHammerError::None};
-    double hammerPositionM{};
-    double hammerVelocityMPerSecond{};
-    double hammerAccelerationMPerSecondSquared{};
-    double totalContactForceN{};
-    double storedMechanicalEnergyJ{};
-    double dissipatedEnergyJ{};
-    double energyBalanceResidualJ{};
+    float hammerPositionM{};
+    float hammerVelocityMPerSecond{};
+    float hammerAccelerationMPerSecondSquared{};
+    float totalContactForceN{};
+    float storedMechanicalEnergyJ{};
+    float dissipatedEnergyJ{};
+    float energyBalanceResidualJ{};
     bool energyDiagnosticsAvailable{};
-    std::array<double, 3U> stringObservationVelocitiesMPerSecond{};
-    std::array<double, 3U> stringContactForcesN{};
-    std::array<double, 3U> stringContactHalfWidthsM{};
+    std::array<float, 3U> stringObservationVelocitiesMPerSecond{};
+    std::array<float, 3U> stringContactForcesN{};
+    std::array<float, 3U> stringContactHalfWidthsM{};
     std::size_t stringCount{};
     std::size_t activeContactCount{};
 
@@ -56,56 +56,56 @@ public:
     // Compatibility path: one compression scale for all strings and zero
     // crown radius, which explicitly selects point excitation.
     [[nodiscard]] SharedHammerError prepare(
-        double hammerMassKg,
-        double normalizedCompressionScaleM,
+        float hammerMassKg,
+        float normalizedCompressionScaleM,
         std::span<physical_piano::physics::string::StringModalModel* const> strings,
         std::span<const StulovFeltConfiguration> feltConfigurations) noexcept;
 
     // Finite-width path: every string has its own physical compression scale,
     // while the shared hammer has one key-dependent crown radius.
     [[nodiscard]] SharedHammerError prepare(
-        double hammerMassKg,
-        double hammerCrownRadiusM,
-        std::span<const double> compressionScalesM,
+        float hammerMassKg,
+        float hammerCrownRadiusM,
+        std::span<const float> compressionScalesM,
         std::span<physical_piano::physics::string::StringModalModel* const> strings,
         std::span<const StulovFeltConfiguration> feltConfigurations,
         bool enableEnergyDiagnostics = true) noexcept;
 
     [[nodiscard]] SharedHammerError trigger(
-        double initialHammerVelocityMPerSecond) noexcept;
+        float initialHammerVelocityMPerSecond) noexcept;
     void reset() noexcept;
     [[nodiscard]] SharedHammerSample processSample() noexcept;
 
     [[nodiscard]] bool isPrepared() const noexcept;
     [[nodiscard]] bool isActive() const noexcept;
     [[nodiscard]] std::size_t getStringCount() const noexcept;
-    [[nodiscard]] double getHammerPositionM() const noexcept;
-    [[nodiscard]] double getHammerVelocityMPerSecond() const noexcept;
-    [[nodiscard]] double getHammerCrownRadiusM() const noexcept;
-    [[nodiscard]] double getDissipatedEnergyJ() const noexcept;
+    [[nodiscard]] float getHammerPositionM() const noexcept;
+    [[nodiscard]] float getHammerVelocityMPerSecond() const noexcept;
+    [[nodiscard]] float getHammerCrownRadiusM() const noexcept;
+    [[nodiscard]] float getDissipatedEnergyJ() const noexcept;
     [[nodiscard]] bool isFinite() const noexcept;
 
 private:
-    [[nodiscard]] double normalizedCompression(
+    [[nodiscard]] float normalizedCompression(
         std::size_t stringIndex,
-        double hammerPositionM,
-        double stringDisplacementM) const noexcept;
-    [[nodiscard]] double calculateStoredMechanicalEnergyJ() const noexcept;
+        float hammerPositionM,
+        float stringDisplacementM) const noexcept;
+    [[nodiscard]] float calculateStoredMechanicalEnergyJ() const noexcept;
 
     std::array<physical_piano::physics::string::StringModalModel*,
                maximumStringsPerCourse> strings_{};
     std::array<StulovFeltModel, maximumStringsPerCourse> feltModels_{};
-    std::array<double, maximumStringsPerCourse> compressionScalesM_{};
+    std::array<float, maximumStringsPerCourse> compressionScalesM_{};
     std::size_t stringCount_{};
-    double hammerMassKg_{};
-    double hammerCrownRadiusM_{};
-    double sampleRateHz_{};
-    double hammerPositionM_{};
-    double hammerVelocityMPerSecond_{};
-    double initialHammerKineticEnergyJ_{};
-    double initialStringEnergyJ_{};
-    double initialFeltEnergyJ_{};
-    double dissipatedEnergyJ_{};
+    float hammerMassKg_{};
+    float hammerCrownRadiusM_{};
+    float sampleRateHz_{};
+    float hammerPositionM_{};
+    float hammerVelocityMPerSecond_{};
+    float initialHammerKineticEnergyJ_{};
+    float initialStringEnergyJ_{};
+    float initialFeltEnergyJ_{};
+    float dissipatedEnergyJ_{};
     bool prepared_{};
     bool active_{};
     bool energyDiagnosticsEnabled_{true};

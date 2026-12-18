@@ -27,9 +27,9 @@ void testMidiNoteOnRendersAndNoteOffDamps() {
     expect(engine.noteOn(60, 100) == PianoVoiceEngineError::None,
            "C4 note-on starts a hammer voice");
     expect(engine.getActiveVoiceCount() == 1U, "one note-on allocates one voice");
-    double peak = 0.0;
+    float peak = 0.0F;
     for (int i = 0; i < 12000; ++i) {
-        const double sample = engine.processSample();
+        const float sample = engine.processSample();
         expect(std::isfinite(sample), "rendered C4 samples remain finite");
         peak = std::max(peak, std::abs(sample));
     }
@@ -92,8 +92,8 @@ void testInvalidMidiInputsAreRejected() {
     PianoVoiceEngine engine;
     expect(engine.noteOn(60, 100) == PianoVoiceEngineError::EngineNotPrepared,
            "note-on before preparation is rejected");
-    expect(engine.prepare(192000.0, 64U, 64U) == PianoVoiceEngineError::None,
-           "voice engine prepares at 192 kHz");
+    expect(engine.prepare(96000.0, 64U, 64U) == PianoVoiceEngineError::None,
+           "voice engine prepares at 96 kHz");
     PianoVoiceEngine invalidPolyphonyEngine;
     expect(invalidPolyphonyEngine.prepare(48000.0, 16U, 96U) ==
                PianoVoiceEngineError::InvalidPolyphony,
@@ -108,6 +108,10 @@ void testInvalidMidiInputsAreRejected() {
            "velocity above MIDI range is rejected");
     expect(engine.noteOn(60, 100) == PianoVoiceEngineError::None,
            "valid note-on still works after invalid events");
+    PianoVoiceEngine unsupportedRate;
+    expect(unsupportedRate.prepare(192000.0, 24U, 64U) ==
+               PianoVoiceEngineError::InvalidSampleRate,
+           "sample rates outside 44.1/48/96 kHz are rejected");
 }
 }
 int main() {

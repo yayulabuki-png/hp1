@@ -35,10 +35,10 @@ struct StringModalConfiguration final {
 
 struct StringModalSample final {
     StringModalError error{StringModalError::None};
-    double displacementM{};
-    double velocityMPerSecond{};
-    double forcePointVelocityMPerSecond{};
-    double storedEnergyJ{};
+    float displacementM{};
+    float velocityMPerSecond{};
+    float forcePointVelocityMPerSecond{};
+    float storedEnergyJ{};
     std::size_t activeModeCount{};
 
     [[nodiscard]] explicit operator bool() const noexcept {
@@ -69,10 +69,10 @@ public:
     void reset() noexcept;
 
     // Bounded modal-state scaling used by the provisional damper surrogate.
-    [[nodiscard]] StringModalError scaleState(double amplitudeScale) noexcept;
+    [[nodiscard]] StringModalError scaleState(float amplitudeScale) noexcept;
 
     // Point-force compatibility path.
-    [[nodiscard]] StringModalSample processSample(double appliedForceN) noexcept;
+    [[nodiscard]] StringModalSample processSample(float appliedForceN) noexcept;
 
     // Applies the total hammer force over a normalized uniform spatial window
     // centred at the configured strike point. The window is clipped to the
@@ -80,21 +80,21 @@ public:
     // No allocation or locks occur here. Spatial projection remains scalar;
     // the state transition uses an aligned AVX2 kernel when supported.
     [[nodiscard]] StringModalSample processSample(
-        double appliedForceN,
-        double contactHalfWidthM,
+        float appliedForceN,
+        float contactHalfWidthM,
         bool includeEnergyDiagnostics = true,
         bool includeForcePointVelocity = true) noexcept;
 
     [[nodiscard]] std::size_t getActiveModeCount() const noexcept;
-    [[nodiscard]] double getSampleRateHz() const noexcept;
-    [[nodiscard]] double getModeFrequencyHz(std::size_t zeroBasedMode) const noexcept;
-    [[nodiscard]] double getModeDampingPerSecond(std::size_t zeroBasedMode) const noexcept;
-    [[nodiscard]] double getModeForceProjection(
+    [[nodiscard]] float getSampleRateHz() const noexcept;
+    [[nodiscard]] float getModeFrequencyHz(std::size_t zeroBasedMode) const noexcept;
+    [[nodiscard]] float getModeDampingPerSecond(std::size_t zeroBasedMode) const noexcept;
+    [[nodiscard]] float getModeForceProjection(
         std::size_t zeroBasedMode,
-        double contactHalfWidthM) const noexcept;
-    [[nodiscard]] double getStoredEnergyJ() const noexcept;
-    [[nodiscard]] double getObservationDisplacementM() const noexcept;
-    [[nodiscard]] double getObservationVelocityMPerSecond() const noexcept;
+        float contactHalfWidthM) const noexcept;
+    [[nodiscard]] float getStoredEnergyJ() const noexcept;
+    [[nodiscard]] float getObservationDisplacementM() const noexcept;
+    [[nodiscard]] float getObservationVelocityMPerSecond() const noexcept;
     [[nodiscard]] bool isPrepared() const noexcept;
     [[nodiscard]] bool isFinite() const noexcept;
     [[nodiscard]] bool usesAvx2Kernel() const noexcept;
@@ -102,36 +102,36 @@ public:
 private:
     [[nodiscard]] bool advanceModeExactly(
         std::size_t modeIndex,
-        double appliedModalForceN) noexcept;
+        float appliedModalForceN) noexcept;
 
     [[nodiscard]] bool calculateModalForceProjection(
         std::size_t modeIndex,
-        double contactHalfWidthM,
-        double& projection) const noexcept;
+        float contactHalfWidthM,
+        float& projection) const noexcept;
 
-    [[nodiscard]] double calculateStoredEnergyJ() const noexcept;
+    [[nodiscard]] float calculateStoredEnergyJ() const noexcept;
     void clearPreparedState() noexcept;
 
     // Structure-of-arrays: each hot field is contiguous and independently
     // 32-byte aligned. The projection buffer is reused within each sample.
-    alignas(32) std::array<double, maximumModeCount> displacementM_{};
-    alignas(32) std::array<double, maximumModeCount> velocityMPerSecond_{};
-    alignas(32) std::array<double, maximumModeCount> angularFrequencySquared_{};
-    alignas(32) std::array<double, maximumModeCount> inverseModalMassOmegaSquared_{};
-    alignas(32) std::array<double, maximumModeCount> dampingPerSecond_{};
-    alignas(32) std::array<double, maximumModeCount> transitionCosine_{};
-    alignas(32) std::array<double, maximumModeCount> transitionSineOverFrequency_{};
-    alignas(32) std::array<double, maximumModeCount> forceShape_{};
-    alignas(32) std::array<double, maximumModeCount> observationShape_{};
-    alignas(32) std::array<double, maximumModeCount> frequencyHz_{};
-    alignas(32) std::array<double, maximumModeCount> waveNumberRadPerM_{};
-    alignas(32) std::array<double, maximumModeCount> forceProjection_{};
+    alignas(32) std::array<float, maximumModeCount> displacementM_{};
+    alignas(32) std::array<float, maximumModeCount> velocityMPerSecond_{};
+    alignas(32) std::array<float, maximumModeCount> angularFrequencySquared_{};
+    alignas(32) std::array<float, maximumModeCount> inverseModalMassOmegaSquared_{};
+    alignas(32) std::array<float, maximumModeCount> dampingPerSecond_{};
+    alignas(32) std::array<float, maximumModeCount> transitionCosine_{};
+    alignas(32) std::array<float, maximumModeCount> transitionSineOverFrequency_{};
+    alignas(32) std::array<float, maximumModeCount> forceShape_{};
+    alignas(32) std::array<float, maximumModeCount> observationShape_{};
+    alignas(32) std::array<float, maximumModeCount> frequencyHz_{};
+    alignas(32) std::array<float, maximumModeCount> waveNumberRadPerM_{};
+    alignas(32) std::array<float, maximumModeCount> forceProjection_{};
 
     std::size_t activeModeCount_{};
-    double sampleRateHz_{};
-    double modalMassKg_{};
-    double speakingLengthM_{};
-    double forcePositionM_{};
+    float sampleRateHz_{};
+    float modalMassKg_{};
+    float speakingLengthM_{};
+    float forcePositionM_{};
     bool avx2Enabled_{};
     bool prepared_{};
 };

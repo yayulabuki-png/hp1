@@ -2,11 +2,13 @@
 #include "PluginEditor.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 PhysicalPianoAudioProcessor::PhysicalPianoAudioProcessor()
     : juce::AudioProcessor(BusesProperties()
           .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       parameters_(*this, nullptr, "PARAMETERS", createParameterLayout()) {
     polyphonyChoiceValue_ = parameters_.getRawParameterValue("polyphony");
+    outputBitDepthValue_ = parameters_.getRawParameterValue("outputBits");
 }
 juce::AudioProcessorValueTreeState::ParameterLayout
 PhysicalPianoAudioProcessor::createParameterLayout() {
@@ -14,12 +16,20 @@ PhysicalPianoAudioProcessor::createParameterLayout() {
     layout.add(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"polyphony", 1},
         "Polyphony",
-        juce::StringArray{"64", "128", "256", "384"},
+        juce::StringArray{"64", "128"},
         0));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{"outputBits", 1},
+        "Output Resolution",
+        juce::StringArray{"16-bit", "24-bit"},
+        1));
     return layout;
 }
 juce::AudioProcessorValueTreeState& PhysicalPianoAudioProcessor::getParameters() noexcept {
     return parameters_;
+}
+double PhysicalPianoAudioProcessor::getPreparedSampleRateHz() const noexcept {
+    return preparedSampleRateHz_;
 }
 const juce::String PhysicalPianoAudioProcessor::getName() const { return JucePlugin_Name; }
 bool PhysicalPianoAudioProcessor::acceptsMidi() const { return true; }
@@ -41,7 +51,7 @@ void PhysicalPianoAudioProcessor::prepareToPlay(double sampleRate, int maximumEx
     voiceEngine_.reset();
     const auto optionIndex = std::clamp(
         static_cast<int>(std::lround(polyphonyChoiceValue_->load(std::memory_order_relaxed))),
-        0, 3);
+        0, 1);
     const auto selectedPolyphony =
         physical_piano::audio::PianoVoiceEngine::polyphonyOptions[
             static_cast<std::size_t>(optionIndex)];
@@ -72,10 +82,15 @@ void PhysicalPianoAudioProcessor::processBlockImpl(
     // One atomic parameter read per callback; changing capacity never reallocates.
     const auto optionIndex = std::clamp(
         static_cast<int>(std::lround(polyphonyChoiceValue_->load(std::memory_order_relaxed))),
-        0, 3);
+        0, 1);
     static_cast<void>(voiceEngine_.setPolyphony(
         physical_piano::audio::PianoVoiceEngine::polyphonyOptions[
             static_cast<std::size_t>(optionIndex)]));
+    const int outputBitsIndex = std::clamp(
+        static_cast<int>(std::lround(outputBitDepthValue_->load(std::memory_order_relaxed))),
+        0, 1);
+    const float quantizationScale = outputBitsIndex == 0
+        ? 32767.0F : 8388607.0F;
     const int sampleCount = buffer.getNumSamples();
     const int channelCount = std::min(buffer.getNumChannels(), 2);
     std::array<SampleType*, 2U> channels{};
@@ -83,7 +98,13 @@ void PhysicalPianoAudioProcessor::processBlockImpl(
         channels[static_cast<std::size_t>(ch)] = buffer.getWritePointer(ch);
     const auto renderRange = [&](int first, int last) noexcept {
         for (int i = first; i < last; ++i) {
-            const auto value = static_cast<SampleType>(voiceEngine_.processSample());
+            const float rendered = voiceEngine_.processSample();
+            // The host/device bus remains float32 (or double if a host sends
+            // a double callback); this applies the selected PCM output
+            // resolution to the signal before it reaches that bus.
+            const float quantized =
+                std::nearbyint(rendered * quantizationScale) / quantizationScale;
+            const auto value = static_cast<SampleType>(quantized);
             for (int ch = 0; ch < channelCount; ++ch)
                 channels[static_cast<std::size_t>(ch)][i] = value;
         }
@@ -113,7 +134,7 @@ void PhysicalPianoAudioProcessor::processBlock(
     juce::AudioBuffer<double>& buffer, juce::MidiBuffer& midiMessages) {
     processBlockImpl(buffer, midiMessages);
 }
-bool PhysicalPianoAudioProcessor::supportsDoublePrecisionProcessing() const { return true; }
+bool PhysicalPianoAudioProcessor::supportsDoublePrecisionProcessing() const { return false; }
 bool PhysicalPianoAudioProcessor::hasEditor() const { return true; }
 juce::AudioProcessorEditor* PhysicalPianoAudioProcessor::createEditor() {
     return new PhysicalPianoAudioProcessorEditor(*this);

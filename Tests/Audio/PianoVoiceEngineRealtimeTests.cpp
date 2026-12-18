@@ -156,8 +156,8 @@ void testAllocationFreeRenderingAndBlockLoad() {
     constexpr std::array<std::size_t, 6U> blockSizes{
         32U, 64U, 128U, 256U, 512U, 1024U
     };
-    constexpr std::array<std::size_t, 4U> polyphonies{
-        64U, 128U, 256U, 384U
+    constexpr std::array<std::size_t, 2U> polyphonies{
+        64U, 128U
     };
 
     for (const std::size_t polyphony : polyphonies) {

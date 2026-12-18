@@ -19,9 +19,9 @@ void expect(bool condition, const char* message) {
     }
 }
 
-[[nodiscard]] bool near(double actual, double expected) {
-    const double tolerance =
-        2.0e-14 * std::max({1.0, std::abs(actual), std::abs(expected)});
+[[nodiscard]] bool near(float actual, float expected) {
+    const float tolerance =
+        2.0e-6F * std::max({1.0F, std::abs(actual), std::abs(expected)});
     return std::isfinite(actual) && std::isfinite(expected) &&
            std::abs(actual - expected) <= tolerance;
 }
@@ -37,18 +37,18 @@ void testAlignedStructureOfArrays() {
 void testVectorKernelMatchesScalarRecurrence() {
     using namespace physical_piano::physics::string::detail;
     constexpr std::size_t count = 64U;
-    alignas(32) std::array<double, count> vectorDisplacement{};
-    alignas(32) std::array<double, count> scalarDisplacement{};
-    alignas(32) std::array<double, count> vectorVelocity{};
-    alignas(32) std::array<double, count> scalarVelocity{};
-    alignas(32) std::array<double, count> omegaSquared{};
-    alignas(32) std::array<double, count> inverseModalMassOmegaSquared{};
-    alignas(32) std::array<double, count> damping{};
-    alignas(32) std::array<double, count> transitionCosine{};
-    alignas(32) std::array<double, count> transitionSineOverFrequency{};
-    alignas(32) std::array<double, count> projections{};
+    alignas(32) std::array<float, count> vectorDisplacement{};
+    alignas(32) std::array<float, count> scalarDisplacement{};
+    alignas(32) std::array<float, count> vectorVelocity{};
+    alignas(32) std::array<float, count> scalarVelocity{};
+    alignas(32) std::array<float, count> omegaSquared{};
+    alignas(32) std::array<float, count> inverseModalMassOmegaSquared{};
+    alignas(32) std::array<float, count> damping{};
+    alignas(32) std::array<float, count> transitionCosine{};
+    alignas(32) std::array<float, count> transitionSineOverFrequency{};
+    alignas(32) std::array<float, count> projections{};
 
-    constexpr double modalMassKg = 0.0125;
+    constexpr float modalMassKg = 0.0125F;
     expect((reinterpret_cast<std::uintptr_t>(vectorDisplacement.data()) % 32U) == 0U,
            "modal state test buffers are 32-byte aligned");
     expect((reinterpret_cast<std::uintptr_t>(omegaSquared.data()) % 32U) == 0U,
@@ -58,35 +58,35 @@ void testVectorKernelMatchesScalarRecurrence() {
            "modal reciprocal test buffers are 32-byte aligned");
 
     for (std::size_t index = 0U; index < count; ++index) {
-        const double lane = static_cast<double>(index + 1U);
-        vectorDisplacement[index] = 1.0e-5 * std::sin(lane * 0.17);
-        vectorVelocity[index] = 2.0e-3 * std::cos(lane * 0.11);
-        omegaSquared[index] = 1.0e5 + lane * 3.7e4;
+        const float lane = static_cast<float>(index + 1U);
+        vectorDisplacement[index] = 1.0e-5F * std::sin(lane * 0.17F);
+        vectorVelocity[index] = 2.0e-3F * std::cos(lane * 0.11F);
+        omegaSquared[index] = 1.0e5F + lane * 3.7e4F;
         inverseModalMassOmegaSquared[index] =
-            1.0 / (modalMassKg * omegaSquared[index]);
-        damping[index] = 1.0 + lane * 0.25;
-        transitionCosine[index] = 0.91 - lane * 1.0e-4;
-        transitionSineOverFrequency[index] = 1.4e-5 + lane * 1.0e-8;
-        projections[index] = 0.7 * std::sin(lane * 0.071);
+            1.0F / (modalMassKg * omegaSquared[index]);
+        damping[index] = 1.0F + lane * 0.25F;
+        transitionCosine[index] = 0.91F - lane * 1.0e-4F;
+        transitionSineOverFrequency[index] = 1.4e-5F + lane * 1.0e-8F;
+        projections[index] = 0.7F * std::sin(lane * 0.071F);
     }
     scalarDisplacement = vectorDisplacement;
     scalarVelocity = vectorVelocity;
 
-    constexpr double appliedForceN = 1200.0;
+    constexpr float appliedForceN = 1200.0F;
     for (std::size_t index = 0U; index < count; ++index) {
-        const double modalForce = appliedForceN * projections[index];
-        const double equilibrium =
+        const float modalForce = appliedForceN * projections[index];
+        const float equilibrium =
             modalForce / (modalMassKg * omegaSquared[index]);
-        const double initialDisplacement =
+        const float initialDisplacement =
             scalarDisplacement[index] - equilibrium;
-        const double initialVelocity = scalarVelocity[index];
-        const double slope =
+        const float initialVelocity = scalarVelocity[index];
+        const float slope =
             initialVelocity + damping[index] * initialDisplacement;
-        const double newDisplacement =
+        const float newDisplacement =
             equilibrium +
             transitionCosine[index] * initialDisplacement +
             transitionSineOverFrequency[index] * slope;
-        const double newVelocity =
+        const float newVelocity =
             transitionCosine[index] * initialVelocity -
             transitionSineOverFrequency[index] *
                 (damping[index] * initialVelocity +
@@ -111,7 +111,7 @@ void testVectorKernelMatchesScalarRecurrence() {
         transitionCosine.data(),
         transitionSineOverFrequency.data(),
         projections.data());
-    expect(advanced, "AVX2 kernel accepts 64 aligned FP64 modal lanes");
+    expect(advanced, "AVX2 kernel accepts 64 aligned FP32 modal lanes");
 
     if (advanced) {
         for (std::size_t index = 0U; index < count; ++index) {
@@ -123,12 +123,12 @@ void testVectorKernelMatchesScalarRecurrence() {
     }
 
     expect(!advanceModesAVX2(
-               3U, appliedForceN,
+               7U, appliedForceN,
                vectorDisplacement.data(), vectorVelocity.data(),
                omegaSquared.data(), inverseModalMassOmegaSquared.data(),
                damping.data(), transitionCosine.data(),
                transitionSineOverFrequency.data(), projections.data()),
-           "AVX2 kernel rejects a non-four-lane tail");
+           "AVX2 kernel rejects a non-eight-lane tail");
 }
 
 } // namespace

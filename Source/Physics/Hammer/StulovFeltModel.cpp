@@ -6,12 +6,12 @@
 namespace physical_piano::physics::hammer {
 namespace {
 
-[[nodiscard]] bool positiveFinite(double value) noexcept {
-    return std::isfinite(value) && value > 0.0;
+[[nodiscard]] bool positiveFinite(float value) noexcept {
+    return std::isfinite(value) && value > 0.0F;
 }
 
-[[nodiscard]] bool nonNegativeFinite(double value) noexcept {
-    return std::isfinite(value) && value >= 0.0;
+[[nodiscard]] bool nonNegativeFinite(float value) noexcept {
+    return std::isfinite(value) && value >= 0.0F;
 }
 
 } // namespace
@@ -24,42 +24,42 @@ StulovFeltError StulovFeltModel::prepare(
         return StulovFeltError::InvalidForceScale;
     }
     if (!std::isfinite(configuration.compressionExponent) ||
-        configuration.compressionExponent <= 1.0) {
+        configuration.compressionExponent <= 1.0F) {
         return StulovFeltError::InvalidExponent;
     }
     if (!positiveFinite(configuration.relaxationTimeSeconds)) {
         return StulovFeltError::InvalidRelaxationTime;
     }
     if (!nonNegativeFinite(configuration.hysteresisRatio) ||
-        configuration.hysteresisRatio >= 1.0) {
+        configuration.hysteresisRatio >= 1.0F) {
         return StulovFeltError::InvalidHysteresisRatio;
     }
 
-    configuration_ = configuration;
+    configuration_ = {static_cast<float>(configuration.forceScaleN), static_cast<float>(configuration.compressionExponent), static_cast<float>(configuration.relaxationTimeSeconds), static_cast<float>(configuration.hysteresisRatio)};
     prepared_ = true;
     return StulovFeltError::None;
 }
 
 void StulovFeltModel::reset() noexcept {
     configuration_ = {};
-    memoryState_ = 0.0;
-    cachedCompression_ = 0.0;
-    cachedCompressionPower_ = 0.0;
+    memoryState_ = 0.0F;
+    cachedCompression_ = 0.0F;
+    cachedCompressionPower_ = 0.0F;
     compressionPowerCacheValid_ = false;
-    cachedTimeStepSeconds_ = 0.0;
-    cachedDecay_ = 0.0;
-    cachedOneMinusDecay_ = 0.0;
-    cachedRampWeight_ = 0.0;
+    cachedTimeStepSeconds_ = 0.0F;
+    cachedDecay_ = 0.0F;
+    cachedOneMinusDecay_ = 0.0F;
+    cachedRampWeight_ = 0.0F;
     timeStepCacheValid_ = false;
     prepared_ = false;
 }
 
 void StulovFeltModel::resetState() noexcept {
-    memoryState_ = 0.0;
+    memoryState_ = 0.0F;
 }
 
 StulovFeltEvaluation StulovFeltModel::evaluate(
-    double normalizedCompression,
+    float normalizedCompression,
     bool includeEnergyDiagnostics) const noexcept {
     if (!prepared_) {
         return {StulovFeltError::InvalidState};
@@ -68,36 +68,36 @@ StulovFeltEvaluation StulovFeltModel::evaluate(
         return {StulovFeltError::InvalidCompression};
     }
 
-    const double elastic = compressionPower(normalizedCompression);
-    const double rawForce = configuration_.forceScaleN *
+    const float elastic = compressionPower(normalizedCompression);
+    const float rawForce = configuration_.forceScaleN *
         (elastic - configuration_.hysteresisRatio * memoryState_);
     if (!std::isfinite(elastic) || !std::isfinite(rawForce)) {
         return {StulovFeltError::NumericalFailure};
     }
 
-    double freeEnergy = 0.0;
-    double dissipation = 0.0;
+    float freeEnergy = 0.0F;
+    float dissipation = 0.0F;
     if (includeEnergyDiagnostics) {
-        const double exponent = configuration_.compressionExponent;
-        const double epsilon = configuration_.hysteresisRatio;
-        const double rootState = memoryState_ == 0.0
-            ? 0.0 : std::pow(memoryState_, 1.0 / exponent);
+        const float exponent = configuration_.compressionExponent;
+        const float epsilon = configuration_.hysteresisRatio;
+        const float rootState = memoryState_ == 0.0F
+            ? 0.0F : std::pow(memoryState_, 1.0F / exponent);
         freeEnergy = configuration_.forceScaleN *
-            (normalizedCompression * elastic / (exponent + 1.0) -
+            (normalizedCompression * elastic / (exponent + 1.0F) -
              epsilon * normalizedCompression * memoryState_ +
              epsilon * exponent * memoryState_ * rootState /
-                 (exponent + 1.0));
-        const double dissipationScale =
+                 (exponent + 1.0F));
+        const float dissipationScale =
             configuration_.forceScaleN * epsilon /
             configuration_.relaxationTimeSeconds;
         dissipation = std::max(
-            0.0,
+            0.0F,
             dissipationScale * (normalizedCompression - rootState) *
                 (elastic - memoryState_));
 
         if (!std::isfinite(rootState) || !std::isfinite(freeEnergy) ||
-            !std::isfinite(dissipation) || freeEnergy < 0.0 ||
-            dissipation < 0.0) {
+            !std::isfinite(dissipation) || freeEnergy < 0.0F ||
+            dissipation < 0.0F) {
             return {StulovFeltError::NumericalFailure};
         }
     }
@@ -105,16 +105,16 @@ StulovFeltEvaluation StulovFeltModel::evaluate(
     return {
         StulovFeltError::None,
         configuration_.forceScaleN * elastic,
-        std::max(0.0, rawForce),
+        std::max(0.0F, rawForce),
         freeEnergy,
         dissipation
     };
 }
 
 StulovFeltError StulovFeltModel::advance(
-    double normalizedCompressionStart,
-    double normalizedCompressionEnd,
-    double timeStepSeconds) noexcept {
+    float normalizedCompressionStart,
+    float normalizedCompressionEnd,
+    float timeStepSeconds) noexcept {
     if (!prepared_) {
         return StulovFeltError::InvalidState;
     }
@@ -127,21 +127,21 @@ StulovFeltError StulovFeltModel::advance(
     }
 
     if (!timeStepCacheValid_ || timeStepSeconds != cachedTimeStepSeconds_) {
-        const double ratio =
+        const float ratio =
             timeStepSeconds / configuration_.relaxationTimeSeconds;
         cachedDecay_ = std::exp(-ratio);
         cachedOneMinusDecay_ = -std::expm1(-ratio);
-        cachedRampWeight_ = ratio < 1.0e-4
-            ? ratio * (0.5 + ratio * (-1.0 / 6.0 +
-                ratio * (1.0 / 24.0 - ratio / 120.0)))
-            : 1.0 - cachedOneMinusDecay_ / ratio;
+        cachedRampWeight_ = ratio < 1.0e-4F
+            ? ratio * (0.5F + ratio * (-1.0F / 6.0F +
+                ratio * (1.0F / 24.0F - ratio / 120.0F)))
+            : 1.0F - cachedOneMinusDecay_ / ratio;
         cachedTimeStepSeconds_ = timeStepSeconds;
         timeStepCacheValid_ = true;
     }
 
-    const double g0 = compressionPower(normalizedCompressionStart);
-    const double g1 = compressionPower(normalizedCompressionEnd);
-    const double newState =
+    const float g0 = compressionPower(normalizedCompressionStart);
+    const float g1 = compressionPower(normalizedCompressionEnd);
+    const float newState =
         cachedDecay_ * memoryState_ +
         cachedOneMinusDecay_ * g0 +
         cachedRampWeight_ * (g1 - g0);
@@ -158,7 +158,7 @@ StulovFeltError StulovFeltModel::advance(
     return StulovFeltError::None;
 }
 
-double StulovFeltModel::getMemoryState() const noexcept {
+float StulovFeltModel::getMemoryState() const noexcept {
     return memoryState_;
 }
 
@@ -170,55 +170,55 @@ bool StulovFeltModel::isFinite() const noexcept {
     return prepared_ &&
         positiveFinite(configuration_.forceScaleN) &&
         std::isfinite(configuration_.compressionExponent) &&
-        configuration_.compressionExponent > 1.0 &&
+        configuration_.compressionExponent > 1.0F &&
         positiveFinite(configuration_.relaxationTimeSeconds) &&
         nonNegativeFinite(configuration_.hysteresisRatio) &&
-        configuration_.hysteresisRatio < 1.0 &&
+        configuration_.hysteresisRatio < 1.0F &&
         nonNegativeFinite(memoryState_);
 }
 
-double StulovFeltModel::compressionPower(
-    double normalizedCompression) const noexcept {
+float StulovFeltModel::compressionPower(
+    float normalizedCompression) const noexcept {
     if (compressionPowerCacheValid_ &&
         normalizedCompression == cachedCompression_) {
         return cachedCompressionPower_;
     }
 
     cachedCompression_ = normalizedCompression;
-    cachedCompressionPower_ = normalizedCompression == 0.0
-        ? 0.0
+    cachedCompressionPower_ = normalizedCompression == 0.0F
+        ? 0.0F
         : std::pow(normalizedCompression, configuration_.compressionExponent);
     compressionPowerCacheValid_ = true;
     return cachedCompressionPower_;
 }
 
-double StulovFeltModel::calculateFreeEnergyPerNormalizedUnit(
-    double normalizedCompression) const noexcept {
-    const double p = configuration_.compressionExponent;
-    const double epsilon = configuration_.hysteresisRatio;
-    const double z = memoryState_;
-    const double zPower = z == 0.0 ? 0.0 : std::pow(z, (p + 1.0) / p);
+float StulovFeltModel::calculateFreeEnergyPerNormalizedUnit(
+    float normalizedCompression) const noexcept {
+    const float p = configuration_.compressionExponent;
+    const float epsilon = configuration_.hysteresisRatio;
+    const float z = memoryState_;
+    const float zPower = z == 0.0F ? 0.0F : std::pow(z, (p + 1.0F) / p);
     return configuration_.forceScaleN *
-        (std::pow(normalizedCompression, p + 1.0) / (p + 1.0) -
+        (std::pow(normalizedCompression, p + 1.0F) / (p + 1.0F) -
          epsilon * normalizedCompression * z +
-         epsilon * p * zPower / (p + 1.0));
+         epsilon * p * zPower / (p + 1.0F));
 }
 
-double StulovFeltModel::calculateDissipationRatePerNormalizedUnit(
-    double normalizedCompression) const noexcept {
-    const double p = configuration_.compressionExponent;
-    const double z = memoryState_;
-    const double rootState = z == 0.0 ? 0.0 : std::pow(z, 1.0 / p);
-    const double compressionPowerValue = compressionPower(normalizedCompression);
-    const double product =
+float StulovFeltModel::calculateDissipationRatePerNormalizedUnit(
+    float normalizedCompression) const noexcept {
+    const float p = configuration_.compressionExponent;
+    const float z = memoryState_;
+    const float rootState = z == 0.0F ? 0.0F : std::pow(z, 1.0F / p);
+    const float compressionPowerValue = compressionPower(normalizedCompression);
+    const float product =
         (normalizedCompression - rootState) *
         (compressionPowerValue - z);
-    const double scale =
+    const float scale =
         configuration_.forceScaleN *
         configuration_.hysteresisRatio /
         configuration_.relaxationTimeSeconds;
 
-    return std::max(0.0, scale * product);
+    return std::max(0.0F, scale * product);
 }
 
 } // namespace physical_piano::physics::hammer

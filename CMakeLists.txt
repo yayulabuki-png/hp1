@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 project(PhysicalPiano
     VERSION 0.1.0
-    DESCRIPTION "FP64 physical-modeling piano instrument"
+    DESCRIPTION "FP32 physical-modeling piano instrument"
     LANGUAGES C CXX
 )
 
@@ -85,7 +85,7 @@ if(PHYSICAL_PIANO_BUILD_PLUGIN)
         PLUGIN_CODE Pp01
         PRODUCT_NAME "Physical Piano"
         PLUGIN_NAME "Physical Piano"
-        DESCRIPTION "FP64 physically modelled piano instrument"
+        DESCRIPTION "FP32 physically modelled piano instrument"
         VERSION 0.1.0
         FORMATS VST3 Standalone
         IS_SYNTH TRUE

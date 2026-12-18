@@ -54,56 +54,56 @@ bool cpuSupportsAvx2() noexcept {
 
 namespace {
 
-constexpr double pi = 3.141592653589793238462643383279502884;
-constexpr double twoPi = 2.0 * pi;
-constexpr double maximumNormalizedFrequency = 0.45;
-constexpr double criticalDampingRelativeTolerance = 1.0e-12;
+constexpr float pi = 3.14159265358979323846F;
+constexpr float twoPi = 2.0F * pi;
+constexpr float maximumNormalizedFrequency = 0.45F;
+constexpr float criticalDampingRelativeTolerance = 1.0e-6F;
 constexpr std::size_t spatialLookupIntervals = 65536U;
-constexpr double spatialLookupMaximumPhase = 64.0 * pi;
+constexpr float spatialLookupMaximumPhase = 64.0F * pi;
 
-[[nodiscard]] bool positiveFinite(double value) noexcept {
-    return std::isfinite(value) && value > 0.0;
+[[nodiscard]] bool positiveFinite(float value) noexcept {
+    return std::isfinite(value) && value > 0.0F;
 }
 
-[[nodiscard]] bool nonNegativeFinite(double value) noexcept {
-    return std::isfinite(value) && value >= 0.0;
+[[nodiscard]] bool nonNegativeFinite(float value) noexcept {
+    return std::isfinite(value) && value >= 0.0F;
 }
 
-[[nodiscard]] bool interiorPosition(double value) noexcept {
-    return std::isfinite(value) && value > 0.0 && value < 1.0;
+[[nodiscard]] bool interiorPosition(float value) noexcept {
+    return std::isfinite(value) && value > 0.0F && value < 1.0F;
 }
 
 struct SpatialLookupTable final {
-    std::array<double, spatialLookupIntervals + 1U> sine{};
-    std::array<double, spatialLookupIntervals + 1U> cosine{};
+    std::array<float, spatialLookupIntervals + 1U> sine{};
+    std::array<float, spatialLookupIntervals + 1U> cosine{};
 
     SpatialLookupTable() noexcept {
         for (std::size_t index = 0U;
              index <= spatialLookupIntervals;
              ++index) {
-            const double phase =
+            const float phase =
                 spatialLookupMaximumPhase *
-                static_cast<double>(index) /
-                static_cast<double>(spatialLookupIntervals);
+                static_cast<float>(index) /
+                static_cast<float>(spatialLookupIntervals);
             sine[index] = std::sin(phase);
             cosine[index] = std::cos(phase);
         }
     }
 
     [[nodiscard]] bool lookup(
-        double phase,
-        double& sineValue,
-        double& cosineValue) const noexcept {
+        float phase,
+        float& sineValue,
+        float& cosineValue) const noexcept {
         if (!nonNegativeFinite(phase) ||
-            phase > spatialLookupMaximumPhase + 1.0e-10) {
+            phase > spatialLookupMaximumPhase + 1.0e-6F) {
             return false;
         }
 
-        const double boundedPhase =
+        const float boundedPhase =
             std::min(phase, spatialLookupMaximumPhase);
-        const double tablePosition =
+        const float tablePosition =
             boundedPhase *
-            static_cast<double>(spatialLookupIntervals) /
+            static_cast<float>(spatialLookupIntervals) /
             spatialLookupMaximumPhase;
         const auto lowerIndex = static_cast<std::size_t>(tablePosition);
 
@@ -113,9 +113,9 @@ struct SpatialLookupTable final {
             return std::isfinite(sineValue) && std::isfinite(cosineValue);
         }
 
-        const double fraction =
-            tablePosition - static_cast<double>(lowerIndex);
-        const double inverseFraction = 1.0 - fraction;
+        const float fraction =
+            tablePosition - static_cast<float>(lowerIndex);
+        const float inverseFraction = 1.0F - fraction;
         sineValue =
             inverseFraction * sine[lowerIndex] +
             fraction * sine[lowerIndex + 1U];
@@ -132,23 +132,23 @@ const SpatialLookupTable spatialLookup{};
 } // namespace
 
 void StringModalModel::clearPreparedState() noexcept {
-    displacementM_.fill(0.0);
-    velocityMPerSecond_.fill(0.0);
-    angularFrequencySquared_.fill(0.0);
-    inverseModalMassOmegaSquared_.fill(0.0);
-    dampingPerSecond_.fill(0.0);
-    transitionCosine_.fill(0.0);
-    transitionSineOverFrequency_.fill(0.0);
-    forceShape_.fill(0.0);
-    observationShape_.fill(0.0);
-    frequencyHz_.fill(0.0);
-    waveNumberRadPerM_.fill(0.0);
-    forceProjection_.fill(0.0);
+    displacementM_.fill(0.0F);
+    velocityMPerSecond_.fill(0.0F);
+    angularFrequencySquared_.fill(0.0F);
+    inverseModalMassOmegaSquared_.fill(0.0F);
+    dampingPerSecond_.fill(0.0F);
+    transitionCosine_.fill(0.0F);
+    transitionSineOverFrequency_.fill(0.0F);
+    forceShape_.fill(0.0F);
+    observationShape_.fill(0.0F);
+    frequencyHz_.fill(0.0F);
+    waveNumberRadPerM_.fill(0.0F);
+    forceProjection_.fill(0.0F);
     activeModeCount_ = 0U;
-    sampleRateHz_ = 0.0;
-    modalMassKg_ = 0.0;
-    speakingLengthM_ = 0.0;
-    forcePositionM_ = 0.0;
+    sampleRateHz_ = 0.0F;
+    modalMassKg_ = 0.0F;
+    speakingLengthM_ = 0.0F;
+    forcePositionM_ = 0.0F;
     avx2Enabled_ = false;
     prepared_ = false;
 }
@@ -244,17 +244,17 @@ StringModalError StringModalModel::prepare(
         return StringModalError::InvalidPhysicalParameters;
     }
 
-    const double modalMass =
-        0.5 * physicalParameters.linearDensityKgPerM *
-        physicalParameters.speakingLengthM;
+    const float modalMass =
+        0.5F * static_cast<float>(physicalParameters.linearDensityKgPerM) *
+        static_cast<float>(physicalParameters.speakingLengthM);
 
     if (!positiveFinite(modalMass)) {
         return StringModalError::NumericalFailure;
     }
 
-    const double timeStep = 1.0 / configuration.sampleRateHz;
-    const double nyquistGuardHz =
-        maximumNormalizedFrequency * configuration.sampleRateHz;
+    const float sampleRate = static_cast<float>(configuration.sampleRateHz);
+    const float timeStep = 1.0F / sampleRate;
+    const float nyquistGuardHz = maximumNormalizedFrequency * sampleRate;
 
     for (std::size_t modeIndex = 0U;
          modeIndex < configuration.requestedModeCount;
@@ -270,62 +270,63 @@ StringModalError StringModalModel::prepare(
             return StringModalError::NumericalFailure;
         }
 
-        if (partialFrequency.value >= nyquistGuardHz) {
+        const float partialHz = static_cast<float>(partialFrequency.value);
+        if (partialHz >= nyquistGuardHz) {
             break;
         }
 
-        const double modeNumber = static_cast<double>(partialNumber);
-        const double waveNumber =
-            modeNumber * pi / physicalParameters.speakingLengthM;
-        const double waveNumberSquared = waveNumber * waveNumber;
-        const double damping =
-            configuration.sigma0PerSecond +
-            configuration.sigma1M2PerSecond * waveNumberSquared;
-        const double angularFrequency = twoPi * partialFrequency.value;
-        const double angularFrequencySquared =
+        const float modeNumber = static_cast<float>(partialNumber);
+        const float waveNumber =
+            modeNumber * pi / static_cast<float>(physicalParameters.speakingLengthM);
+        const float waveNumberSquared = waveNumber * waveNumber;
+        const float damping =
+            static_cast<float>(configuration.sigma0PerSecond) +
+            static_cast<float>(configuration.sigma1M2PerSecond) * waveNumberSquared;
+        const float angularFrequency = twoPi * partialHz;
+        const float angularFrequencySquared =
             angularFrequency * angularFrequency;
-        const double inverseModalMassOmegaSquared =
-            1.0 / (modalMass * angularFrequencySquared);
-        const double dampingSquared = damping * damping;
-        const double dampingDifference =
+        const float inverseModalMassOmegaSquared =
+            1.0F / (modalMass * angularFrequencySquared);
+        const float dampingSquared = damping * damping;
+        const float dampingDifference =
             angularFrequencySquared - dampingSquared;
-        const double dampingScale =
+        const float dampingScale =
             angularFrequencySquared + dampingSquared;
 
-        double transitionCosine{};
-        double transitionSineOverFrequency{};
+        float transitionCosine{};
+        float transitionSineOverFrequency{};
 
         if (std::abs(dampingDifference) <=
             criticalDampingRelativeTolerance * dampingScale) {
             transitionCosine = std::exp(-damping * timeStep);
             transitionSineOverFrequency =
                 timeStep * transitionCosine;
-        } else if (dampingDifference > 0.0) {
-            const double dampedFrequency = std::sqrt(dampingDifference);
-            const double phase = dampedFrequency * timeStep;
-            const double decay = std::exp(-damping * timeStep);
+        } else if (dampingDifference > 0.0F) {
+            const float dampedFrequency = std::sqrt(dampingDifference);
+            const float phase = dampedFrequency * timeStep;
+            const float decay = std::exp(-damping * timeStep);
             transitionCosine = decay * std::cos(phase);
             transitionSineOverFrequency =
                 decay * std::sin(phase) / dampedFrequency;
         } else {
-            const double overdampedFrequency = std::sqrt(-dampingDifference);
-            const double positiveExponent =
+            const float overdampedFrequency = std::sqrt(-dampingDifference);
+            const float positiveExponent =
                 std::exp((-damping + overdampedFrequency) * timeStep);
-            const double negativeExponent =
+            const float negativeExponent =
                 std::exp((-damping - overdampedFrequency) * timeStep);
             transitionCosine =
-                0.5 * (positiveExponent + negativeExponent);
+                0.5F * (positiveExponent + negativeExponent);
             transitionSineOverFrequency =
-                0.5 * (positiveExponent - negativeExponent) /
+                0.5F * (positiveExponent - negativeExponent) /
                 overdampedFrequency;
         }
 
-        const double forceShape =
-            std::sin(modeNumber * pi * configuration.forcePositionRatio);
-        const double observationShape =
-            std::sin(modeNumber * pi * configuration.observationPositionRatio);
+        const float forceShape =
+            std::sin(modeNumber * pi * static_cast<float>(configuration.forcePositionRatio));
+        const float observationShape =
+            std::sin(modeNumber * pi * static_cast<float>(configuration.observationPositionRatio));
 
-        if (!positiveFinite(partialFrequency.value) ||
+        if (!positiveFinite(partialHz) ||
             !nonNegativeFinite(damping) ||
             !positiveFinite(angularFrequencySquared) ||
             !positiveFinite(inverseModalMassOmegaSquared) ||
@@ -337,8 +338,8 @@ StringModalError StringModalModel::prepare(
             return StringModalError::NumericalFailure;
         }
 
-        displacementM_[modeIndex] = 0.0;
-        velocityMPerSecond_[modeIndex] = 0.0;
+        displacementM_[modeIndex] = 0.0F;
+        velocityMPerSecond_[modeIndex] = 0.0F;
         angularFrequencySquared_[modeIndex] = angularFrequencySquared;
         inverseModalMassOmegaSquared_[modeIndex] =
             inverseModalMassOmegaSquared;
@@ -348,7 +349,7 @@ StringModalError StringModalModel::prepare(
             transitionSineOverFrequency;
         forceShape_[modeIndex] = forceShape;
         observationShape_[modeIndex] = observationShape;
-        frequencyHz_[modeIndex] = partialFrequency.value;
+        frequencyHz_[modeIndex] = partialHz;
         waveNumberRadPerM_[modeIndex] = waveNumber;
         ++activeModeCount_;
     }
@@ -357,21 +358,21 @@ StringModalError StringModalModel::prepare(
         return StringModalError::NoModesBelowNyquist;
     }
 
-    sampleRateHz_ = configuration.sampleRateHz;
+    sampleRateHz_ = sampleRate;
     modalMassKg_ = modalMass;
-    speakingLengthM_ = physicalParameters.speakingLengthM;
+    speakingLengthM_ = static_cast<float>(physicalParameters.speakingLengthM);
     forcePositionM_ =
-        configuration.forcePositionRatio * physicalParameters.speakingLengthM;
+        static_cast<float>(configuration.forcePositionRatio) * speakingLengthM_;
     avx2Enabled_ = detail::cpuSupportsAvx2();
     prepared_ = true;
     return StringModalError::None;
 }
 
-StringModalError StringModalModel::scaleState(double amplitudeScale) noexcept {
+StringModalError StringModalModel::scaleState(float amplitudeScale) noexcept {
     if (!prepared_) {
         return StringModalError::InvalidPhysicalParameters;
     }
-    if (!nonNegativeFinite(amplitudeScale) || amplitudeScale > 1.0) {
+    if (!nonNegativeFinite(amplitudeScale) || amplitudeScale > 1.0F) {
         return StringModalError::InvalidStateScale;
     }
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
@@ -387,19 +388,19 @@ StringModalError StringModalModel::scaleState(double amplitudeScale) noexcept {
 
 void StringModalModel::reset() noexcept {
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
-        displacementM_[index] = 0.0;
-        velocityMPerSecond_[index] = 0.0;
+        displacementM_[index] = 0.0F;
+        velocityMPerSecond_[index] = 0.0F;
     }
 }
 
 StringModalSample StringModalModel::processSample(
-    double appliedForceN) noexcept {
-    return processSample(appliedForceN, 0.0);
+    float appliedForceN) noexcept {
+    return processSample(appliedForceN, 0.0F);
 }
 
 StringModalSample StringModalModel::processSample(
-    double appliedForceN,
-    double contactHalfWidthM,
+    float appliedForceN,
+    float contactHalfWidthM,
     bool includeEnergyDiagnostics,
     bool includeForcePointVelocity) noexcept {
     if (!prepared_) {
@@ -423,8 +424,8 @@ StringModalSample StringModalModel::processSample(
     }
 
     std::size_t firstScalarMode = 0U;
-    const std::size_t vectorModeCount = activeModeCount_ & ~std::size_t{3U};
-    if (avx2Enabled_ && vectorModeCount >= 4U) {
+    const std::size_t vectorModeCount = activeModeCount_ & ~std::size_t{7U};
+    if (avx2Enabled_ && vectorModeCount >= 8U) {
         if (!detail::advanceModesAVX2(
                 vectorModeCount,
                 appliedForceN,
@@ -445,7 +446,7 @@ StringModalSample StringModalModel::processSample(
     for (std::size_t index = firstScalarMode;
          index < activeModeCount_;
          ++index) {
-        const double modalForce = appliedForceN * forceProjection_[index];
+        const float modalForce = appliedForceN * forceProjection_[index];
         if (!std::isfinite(modalForce) ||
             !advanceModeExactly(index, modalForce)) {
             reset();
@@ -457,8 +458,8 @@ StringModalSample StringModalModel::processSample(
     result.activeModeCount = activeModeCount_;
 
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
-        const double displacement = displacementM_[index];
-        const double velocity = velocityMPerSecond_[index];
+        const float displacement = displacementM_[index];
+        const float velocity = velocityMPerSecond_[index];
         result.displacementM += observationShape_[index] * displacement;
         result.velocityMPerSecond += observationShape_[index] * velocity;
         if (includeForcePointVelocity) {
@@ -467,7 +468,7 @@ StringModalSample StringModalModel::processSample(
         }
         if (includeEnergyDiagnostics) {
             result.storedEnergyJ +=
-                0.5 * modalMassKg_ *
+                0.5F * modalMassKg_ *
                 (velocity * velocity +
                  angularFrequencySquared_[index] * displacement * displacement);
         }
@@ -478,7 +479,7 @@ StringModalSample StringModalModel::processSample(
         (includeForcePointVelocity &&
          !std::isfinite(result.forcePointVelocityMPerSecond)) ||
         (includeEnergyDiagnostics &&
-         (!std::isfinite(result.storedEnergyJ) || result.storedEnergyJ < 0.0))) {
+         (!std::isfinite(result.storedEnergyJ) || result.storedEnergyJ < 0.0F))) {
         reset();
         return {StringModalError::NumericalFailure};
     }
@@ -490,45 +491,45 @@ std::size_t StringModalModel::getActiveModeCount() const noexcept {
     return activeModeCount_;
 }
 
-double StringModalModel::getSampleRateHz() const noexcept {
+float StringModalModel::getSampleRateHz() const noexcept {
     return sampleRateHz_;
 }
 
-double StringModalModel::getModeFrequencyHz(
+float StringModalModel::getModeFrequencyHz(
     std::size_t zeroBasedMode) const noexcept {
     return zeroBasedMode < activeModeCount_
         ? frequencyHz_[zeroBasedMode]
-        : 0.0;
+        : 0.0F;
 }
 
-double StringModalModel::getModeDampingPerSecond(
+float StringModalModel::getModeDampingPerSecond(
     std::size_t zeroBasedMode) const noexcept {
     return zeroBasedMode < activeModeCount_
         ? dampingPerSecond_[zeroBasedMode]
-        : 0.0;
+        : 0.0F;
 }
 
-double StringModalModel::getModeForceProjection(
+float StringModalModel::getModeForceProjection(
     std::size_t zeroBasedMode,
-    double contactHalfWidthM) const noexcept {
+    float contactHalfWidthM) const noexcept {
     if (zeroBasedMode >= activeModeCount_ ||
         !nonNegativeFinite(contactHalfWidthM)) {
-        return 0.0;
+        return 0.0F;
     }
 
-    double projection{};
+    float projection{};
     return calculateModalForceProjection(
         zeroBasedMode, contactHalfWidthM, projection)
         ? projection
-        : 0.0;
+        : 0.0F;
 }
 
-double StringModalModel::getStoredEnergyJ() const noexcept {
+float StringModalModel::getStoredEnergyJ() const noexcept {
     return calculateStoredEnergyJ();
 }
 
-double StringModalModel::getObservationDisplacementM() const noexcept {
-    double displacement = 0.0;
+float StringModalModel::getObservationDisplacementM() const noexcept {
+    float displacement = 0.0F;
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
         displacement +=
             observationShape_[index] * displacementM_[index];
@@ -536,8 +537,8 @@ double StringModalModel::getObservationDisplacementM() const noexcept {
     return displacement;
 }
 
-double StringModalModel::getObservationVelocityMPerSecond() const noexcept {
-    double velocity = 0.0;
+float StringModalModel::getObservationVelocityMPerSecond() const noexcept {
+    float velocity = 0.0F;
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
         velocity +=
             observationShape_[index] * velocityMPerSecond_[index];
@@ -584,9 +585,9 @@ bool StringModalModel::usesAvx2Kernel() const noexcept {
 
 bool StringModalModel::calculateModalForceProjection(
     std::size_t modeIndex,
-    double contactHalfWidthM,
-    double& projection) const noexcept {
-    projection = 0.0;
+    float contactHalfWidthM,
+    float& projection) const noexcept {
+    projection = 0.0F;
     if (modeIndex >= activeModeCount_ ||
         !nonNegativeFinite(contactHalfWidthM) ||
         !positiveFinite(speakingLengthM_) ||
@@ -594,35 +595,35 @@ bool StringModalModel::calculateModalForceProjection(
         return false;
     }
 
-    if (contactHalfWidthM == 0.0) {
+    if (contactHalfWidthM == 0.0F) {
         projection = forceShape_[modeIndex];
         return true;
     }
 
-    const double leftUnclipped = forcePositionM_ - contactHalfWidthM;
-    const double rightUnclipped = forcePositionM_ + contactHalfWidthM;
-    const double left = std::max(0.0, leftUnclipped);
-    const double right = std::min(speakingLengthM_, rightUnclipped);
-    const double span = right - left;
+    const float leftUnclipped = forcePositionM_ - contactHalfWidthM;
+    const float rightUnclipped = forcePositionM_ + contactHalfWidthM;
+    const float left = std::max(0.0F, leftUnclipped);
+    const float right = std::min(speakingLengthM_, rightUnclipped);
+    const float span = right - left;
 
     if (!positiveFinite(span)) {
         return false;
     }
 
-    const double waveNumber = waveNumberRadPerM_[modeIndex];
-    if (leftUnclipped >= 0.0 && rightUnclipped <= speakingLengthM_) {
-        const double phase = waveNumber * contactHalfWidthM;
-        double sineValue{};
-        double cosineUnused{};
+    const float waveNumber = waveNumberRadPerM_[modeIndex];
+    if (leftUnclipped >= 0.0F && rightUnclipped <= speakingLengthM_) {
+        const float phase = waveNumber * contactHalfWidthM;
+        float sineValue{};
+        float cosineUnused{};
         if (!spatialLookup.lookup(phase, sineValue, cosineUnused)) {
             return false;
         }
 
-        double sinc{};
-        if (std::abs(phase) < 1.0e-6) {
-            const double phaseSquared = phase * phase;
-            sinc = 1.0 - phaseSquared / 6.0 +
-                   phaseSquared * phaseSquared / 120.0;
+        float sinc{};
+        if (std::abs(phase) < 1.0e-6F) {
+            const float phaseSquared = phase * phase;
+            sinc = 1.0F - phaseSquared / 6.0F +
+                   phaseSquared * phaseSquared / 120.0F;
         } else {
             sinc = sineValue / phase;
         }
@@ -630,12 +631,12 @@ bool StringModalModel::calculateModalForceProjection(
         return std::isfinite(projection);
     }
 
-    const double leftPhase = waveNumber * left;
-    const double rightPhase = waveNumber * right;
-    double leftSine{};
-    double leftCosine{};
-    double rightSine{};
-    double rightCosine{};
+    const float leftPhase = waveNumber * left;
+    const float rightPhase = waveNumber * right;
+    float leftSine{};
+    float leftCosine{};
+    float rightSine{};
+    float rightCosine;
     if (!spatialLookup.lookup(leftPhase, leftSine, leftCosine) ||
         !spatialLookup.lookup(rightPhase, rightSine, rightCosine)) {
         return false;
@@ -649,25 +650,25 @@ bool StringModalModel::calculateModalForceProjection(
 
 bool StringModalModel::advanceModeExactly(
     std::size_t modeIndex,
-    double appliedModalForceN) noexcept {
-    const double omegaSquared = angularFrequencySquared_[modeIndex];
-    const double damping = dampingPerSecond_[modeIndex];
-    const double equilibriumDisplacement =
+    float appliedModalForceN) noexcept {
+    const float omegaSquared = angularFrequencySquared_[modeIndex];
+    const float damping = dampingPerSecond_[modeIndex];
+    const float equilibriumDisplacement =
         appliedModalForceN * inverseModalMassOmegaSquared_[modeIndex];
 
     if (!std::isfinite(equilibriumDisplacement)) {
         return false;
     }
 
-    const double initialDisplacement =
+    const float initialDisplacement =
         displacementM_[modeIndex] - equilibriumDisplacement;
-    const double initialVelocity = velocityMPerSecond_[modeIndex];
-    const double slope = initialVelocity + damping * initialDisplacement;
+    const float initialVelocity = velocityMPerSecond_[modeIndex];
+    const float slope = initialVelocity + damping * initialDisplacement;
 
-    const double newDisplacement = equilibriumDisplacement +
+    const float newDisplacement = equilibriumDisplacement +
         transitionCosine_[modeIndex] * initialDisplacement +
         transitionSineOverFrequency_[modeIndex] * slope;
-    const double newVelocity =
+    const float newVelocity =
         transitionCosine_[modeIndex] * initialVelocity -
         transitionSineOverFrequency_[modeIndex] *
             (damping * initialVelocity +
@@ -682,16 +683,16 @@ bool StringModalModel::advanceModeExactly(
     return true;
 }
 
-double StringModalModel::calculateStoredEnergyJ() const noexcept {
+float StringModalModel::calculateStoredEnergyJ() const noexcept {
     if (!positiveFinite(modalMassKg_)) {
-        return 0.0;
+        return 0.0F;
     }
 
-    double energy = 0.0;
+    float energy = 0.0F;
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
-        const double velocity = velocityMPerSecond_[index];
-        const double displacement = displacementM_[index];
-        energy += 0.5 * modalMassKg_ *
+        const float velocity = velocityMPerSecond_[index];
+        const float displacement = displacementM_[index];
+        energy += 0.5F * modalMassKg_ *
             (velocity * velocity +
              angularFrequencySquared_[index] * displacement * displacement);
     }

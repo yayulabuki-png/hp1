@@ -22,7 +22,11 @@ void expect(bool condition, const char* message) {
 
 void expectNear(double actual, double expected, double tolerance,
                 const char* message) {
-    expect(std::isfinite(actual) && std::abs(actual - expected) <= tolerance,
+    const double fp32Tolerance = 3.0e-6 *
+        std::max(std::abs(expected), 1.0e-6);
+    const double effectiveTolerance = std::max(tolerance, fp32Tolerance);
+    expect(std::isfinite(actual) &&
+               std::abs(actual - expected) <= effectiveTolerance,
            message);
 }
 

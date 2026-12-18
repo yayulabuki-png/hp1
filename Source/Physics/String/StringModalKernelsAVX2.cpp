@@ -13,17 +13,17 @@ namespace physical_piano::physics::string::detail {
 
 bool advanceModesAVX2(
     std::size_t modeCount,
-    double appliedForceN,
-    double* displacementM,
-    double* velocityMPerSecond,
-    const double* angularFrequencySquared,
-    const double* inverseModalMassOmegaSquared,
-    const double* dampingPerSecond,
-    const double* transitionCosine,
-    const double* transitionSineOverFrequency,
-    const double* forceProjection) noexcept {
+    float appliedForceN,
+    float* displacementM,
+    float* velocityMPerSecond,
+    const float* angularFrequencySquared,
+    const float* inverseModalMassOmegaSquared,
+    const float* dampingPerSecond,
+    const float* transitionCosine,
+    const float* transitionSineOverFrequency,
+    const float* forceProjection) noexcept {
 #if PHYSICAL_PIANO_X86
-    if ((modeCount % 4U) != 0U ||
+    if ((modeCount % 8U) != 0U ||
         displacementM == nullptr || velocityMPerSecond == nullptr ||
         angularFrequencySquared == nullptr ||
         inverseModalMassOmegaSquared == nullptr ||
@@ -33,76 +33,76 @@ bool advanceModesAVX2(
         return false;
     }
 
-    const __m256d force = _mm256_set1_pd(appliedForceN);
-    const __m256d absoluteMask = _mm256_castsi256_pd(
-        _mm256_set1_epi64x(static_cast<long long>(0x7fffffffffffffffULL)));
-    const __m256d maximumFinite =
-        _mm256_set1_pd(std::numeric_limits<double>::max());
+    const __m256 force = _mm256_set1_ps(appliedForceN);
+    const __m256 absoluteMask = _mm256_castsi256_ps(
+        _mm256_set1_epi32(0x7fffffff));
+    const __m256 maximumFinite =
+        _mm256_set1_ps(std::numeric_limits<float>::max());
 
-    for (std::size_t index = 0U; index < modeCount; index += 4U) {
-        const __m256d oldDisplacement =
-            _mm256_load_pd(displacementM + index);
-        const __m256d oldVelocity =
-            _mm256_load_pd(velocityMPerSecond + index);
-        const __m256d omegaSquared =
-            _mm256_load_pd(angularFrequencySquared + index);
-        const __m256d damping =
-            _mm256_load_pd(dampingPerSecond + index);
-        const __m256d cosine =
-            _mm256_load_pd(transitionCosine + index);
-        const __m256d sineOverFrequency =
-            _mm256_load_pd(transitionSineOverFrequency + index);
-        const __m256d projection =
-            _mm256_load_pd(forceProjection + index);
+    for (std::size_t index = 0U; index < modeCount; index += 8U) {
+        const __m256 oldDisplacement =
+            _mm256_load_ps(displacementM + index);
+        const __m256 oldVelocity =
+            _mm256_load_ps(velocityMPerSecond + index);
+        const __m256 omegaSquared =
+            _mm256_load_ps(angularFrequencySquared + index);
+        const __m256 damping =
+            _mm256_load_ps(dampingPerSecond + index);
+        const __m256 cosine =
+            _mm256_load_ps(transitionCosine + index);
+        const __m256 sineOverFrequency =
+            _mm256_load_ps(transitionSineOverFrequency + index);
+        const __m256 projection =
+            _mm256_load_ps(forceProjection + index);
 
         // Match the scalar recurrence's operation order and avoid FMA so the
         // vector kernel preserves the same one-sample transition numerically.
-        const __m256d modalForce = _mm256_mul_pd(force, projection);
-        const __m256d inverseEquilibriumDenominator =
-            _mm256_load_pd(inverseModalMassOmegaSquared + index);
-        const __m256d equilibriumDisplacement =
-            _mm256_mul_pd(modalForce, inverseEquilibriumDenominator);
-        const __m256d initialDisplacement =
-            _mm256_sub_pd(oldDisplacement, equilibriumDisplacement);
-        const __m256d slope =
-            _mm256_add_pd(oldVelocity, _mm256_mul_pd(damping, initialDisplacement));
+        const __m256 modalForce = _mm256_mul_ps(force, projection);
+        const __m256 inverseEquilibriumDenominator =
+            _mm256_load_ps(inverseModalMassOmegaSquared + index);
+        const __m256 equilibriumDisplacement =
+            _mm256_mul_ps(modalForce, inverseEquilibriumDenominator);
+        const __m256 initialDisplacement =
+            _mm256_sub_ps(oldDisplacement, equilibriumDisplacement);
+        const __m256 slope =
+            _mm256_add_ps(oldVelocity, _mm256_mul_ps(damping, initialDisplacement));
 
-        const __m256d cosineDisplacement =
-            _mm256_mul_pd(cosine, initialDisplacement);
-        const __m256d sineSlope =
-            _mm256_mul_pd(sineOverFrequency, slope);
-        const __m256d newDisplacement =
-            _mm256_add_pd(
-                _mm256_add_pd(equilibriumDisplacement, cosineDisplacement),
+        const __m256 cosineDisplacement =
+            _mm256_mul_ps(cosine, initialDisplacement);
+        const __m256 sineSlope =
+            _mm256_mul_ps(sineOverFrequency, slope);
+        const __m256 newDisplacement =
+            _mm256_add_ps(
+                _mm256_add_ps(equilibriumDisplacement, cosineDisplacement),
                 sineSlope);
 
-        const __m256d dampedVelocity =
-            _mm256_mul_pd(damping, oldVelocity);
-        const __m256d elasticAcceleration =
-            _mm256_mul_pd(omegaSquared, initialDisplacement);
-        const __m256d velocitySlope =
-            _mm256_add_pd(dampedVelocity, elasticAcceleration);
-        const __m256d cosineVelocity =
-            _mm256_mul_pd(cosine, oldVelocity);
-        const __m256d sineVelocity =
-            _mm256_mul_pd(sineOverFrequency, velocitySlope);
-        const __m256d newVelocity =
-            _mm256_sub_pd(cosineVelocity, sineVelocity);
+        const __m256 dampedVelocity =
+            _mm256_mul_ps(damping, oldVelocity);
+        const __m256 elasticAcceleration =
+            _mm256_mul_ps(omegaSquared, initialDisplacement);
+        const __m256 velocitySlope =
+            _mm256_add_ps(dampedVelocity, elasticAcceleration);
+        const __m256 cosineVelocity =
+            _mm256_mul_ps(cosine, oldVelocity);
+        const __m256 sineVelocity =
+            _mm256_mul_ps(sineOverFrequency, velocitySlope);
+        const __m256 newVelocity =
+            _mm256_sub_ps(cosineVelocity, sineVelocity);
 
-        const __m256d absDisplacement =
-            _mm256_and_pd(newDisplacement, absoluteMask);
-        const __m256d absVelocity =
-            _mm256_and_pd(newVelocity, absoluteMask);
-        const int finiteDisplacement = _mm256_movemask_pd(
-            _mm256_cmp_pd(absDisplacement, maximumFinite, _CMP_LE_OQ));
-        const int finiteVelocity = _mm256_movemask_pd(
-            _mm256_cmp_pd(absVelocity, maximumFinite, _CMP_LE_OQ));
-        if (finiteDisplacement != 0xF || finiteVelocity != 0xF) {
+        const __m256 absDisplacement =
+            _mm256_and_ps(newDisplacement, absoluteMask);
+        const __m256 absVelocity =
+            _mm256_and_ps(newVelocity, absoluteMask);
+        const int finiteDisplacement = _mm256_movemask_ps(
+            _mm256_cmp_ps(absDisplacement, maximumFinite, _CMP_LE_OQ));
+        const int finiteVelocity = _mm256_movemask_ps(
+            _mm256_cmp_ps(absVelocity, maximumFinite, _CMP_LE_OQ));
+        if (finiteDisplacement != 0xFF || finiteVelocity != 0xFF) {
             return false;
         }
 
-        _mm256_store_pd(displacementM + index, newDisplacement);
-        _mm256_store_pd(velocityMPerSecond + index, newVelocity);
+        _mm256_store_ps(displacementM + index, newDisplacement);
+        _mm256_store_ps(velocityMPerSecond + index, newVelocity);
     }
     return true;
 #else

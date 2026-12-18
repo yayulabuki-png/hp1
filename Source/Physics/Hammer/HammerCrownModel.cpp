@@ -9,27 +9,27 @@ namespace {
 
 struct CrownAnchor final {
     int midiNote;
-    double radiusM;
+    float radiusM;
 };
 
 constexpr std::array<CrownAnchor, 3U> anchors{{
-    {21, 0.017},
-    {57, 0.011},
-    {93, 0.005}
+    {21, 0.017F},
+    {57, 0.011F},
+    {93, 0.005F}
 }};
 
-[[nodiscard]] bool positiveFinite(double value) noexcept {
-    return std::isfinite(value) && value > 0.0;
+[[nodiscard]] bool positiveFinite(float value) noexcept {
+    return std::isfinite(value) && value > 0.0F;
 }
 
-[[nodiscard]] bool nonNegativeFinite(double value) noexcept {
-    return std::isfinite(value) && value >= 0.0;
+[[nodiscard]] bool nonNegativeFinite(float value) noexcept {
+    return std::isfinite(value) && value >= 0.0F;
 }
 
-[[nodiscard]] double interpolateLog(
-    double first,
-    double second,
-    double proportion) noexcept {
+[[nodiscard]] float interpolateLog(
+    float first,
+    float second,
+    float proportion) noexcept {
     return std::exp(std::log(first) +
                     proportion * (std::log(second) - std::log(first)));
 }
@@ -38,8 +38,8 @@ constexpr std::array<CrownAnchor, 3U> anchors{{
 
 HammerCrownError HammerCrownModel::radiusForMidiNote(
     int midiNote,
-    double& radiusM) noexcept {
-    radiusM = 0.0;
+    float& radiusM) noexcept {
+    radiusM = 0.0F;
     if (midiNote < 0 || midiNote > 127) {
         return HammerCrownError::InvalidMidiNote;
     }
@@ -64,9 +64,9 @@ HammerCrownError HammerCrownModel::radiusForMidiNote(
         const auto& first = anchors[index];
         const auto& second = anchors[index + 1U];
         if (midiNote >= first.midiNote && midiNote <= second.midiNote) {
-            const double proportion =
-                static_cast<double>(midiNote - first.midiNote) /
-                static_cast<double>(second.midiNote - first.midiNote);
+            const float proportion =
+                static_cast<float>(midiNote - first.midiNote) /
+                static_cast<float>(second.midiNote - first.midiNote);
             radiusM = interpolateLog(
                 first.radiusM, second.radiusM, proportion);
             return positiveFinite(radiusM)
@@ -79,10 +79,10 @@ HammerCrownError HammerCrownModel::radiusForMidiNote(
 }
 
 HammerCrownError HammerCrownModel::contactHalfWidth(
-    double crownRadiusM,
-    double indentationM,
-    double& halfWidthM) noexcept {
-    halfWidthM = 0.0;
+    float crownRadiusM,
+    float indentationM,
+    float& halfWidthM) noexcept {
+    halfWidthM = 0.0F;
     if (!positiveFinite(crownRadiusM)) {
         return HammerCrownError::InvalidCrownRadius;
     }
@@ -90,9 +90,9 @@ HammerCrownError HammerCrownModel::contactHalfWidth(
         return HammerCrownError::InvalidIndentation;
     }
 
-    const double indentation = std::min(indentationM, crownRadiusM);
-    const double radicand = indentation *
-        (2.0 * crownRadiusM - indentation);
+    const float indentation = std::min(indentationM, crownRadiusM);
+    const float radicand = indentation *
+        (2.0F * crownRadiusM - indentation);
     if (!nonNegativeFinite(radicand)) {
         return HammerCrownError::NumericalFailure;
     }
@@ -105,7 +105,7 @@ HammerCrownError HammerCrownModel::contactHalfWidth(
 
 HammerCrownContactGeometry HammerCrownModel::evaluate(
     int midiNote,
-    double indentationM) noexcept {
+    float indentationM) noexcept {
     HammerCrownContactGeometry result;
     result.indentationM = indentationM;
     result.error = radiusForMidiNote(midiNote, result.crownRadiusM);

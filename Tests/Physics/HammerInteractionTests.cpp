@@ -26,7 +26,11 @@ void expect(bool condition, const char* message) {
 
 void expectNear(double actual, double expected, double tolerance,
                 const char* message) {
-    expect(std::isfinite(actual) && std::abs(actual - expected) <= tolerance,
+    const double fp32Tolerance = 3.0e-6 *
+        std::max(std::abs(expected), 1.0e-6);
+    const double effectiveTolerance = std::max(tolerance, fp32Tolerance);
+    expect(std::isfinite(actual) &&
+               std::abs(actual - expected) <= effectiveTolerance,
            message);
 }
 
@@ -39,7 +43,7 @@ void testHammerCrownGeometryAndKeyInterpolation() {
     using physical_piano::physics::hammer::HammerCrownError;
     using physical_piano::physics::hammer::HammerCrownModel;
 
-    double radius{};
+    float radius{};
     expect(HammerCrownModel::radiusForMidiNote(21, radius) ==
                HammerCrownError::None,
            "A0 crown radius lookup succeeds");
@@ -63,7 +67,7 @@ void testHammerCrownGeometryAndKeyInterpolation() {
                HammerCrownError::InvalidMidiNote,
            "negative MIDI key is rejected");
 
-    double width{};
+    float width{};
     expect(HammerCrownModel::contactHalfWidth(0.017, 0.0, width) ==
                HammerCrownError::None,
            "zero indentation geometry is valid");
@@ -292,8 +296,8 @@ struct ThreeStringFixture final {
     std::array<physical_piano::physics::string::StringModalModel, 3U> models{};
     std::array<physical_piano::physics::string::StringModalModel*, 3U> pointers{};
     std::array<physical_piano::physics::hammer::StulovFeltConfiguration, 3U> felt{};
-    std::array<double, 3U> compressionScalesM{};
-    double crownRadiusM{};
+    std::array<float, 3U> compressionScalesM{};
+    float crownRadiusM{};
     bool valid{};
 
     void rebindPointers() noexcept {
@@ -316,7 +320,7 @@ struct ThreeStringFixture final {
         return fixture;
     }
 
-    fixture.crownRadiusM = profile->hammerCrownRadiusM;
+    fixture.crownRadiusM = static_cast<float>(profile->hammerCrownRadiusM);
     const double strikePositionRatio =
         c4->hammerStrikeDistanceFromNearEndM / c4->speakingLengthM;
     for (std::size_t index = 0U; index < fixture.models.size(); ++index) {
@@ -342,7 +346,7 @@ struct ThreeStringFixture final {
         }
 
         fixture.pointers[index] = &fixture.models[index];
-        fixture.compressionScalesM[index] = profile->stringDiameterM;
+        fixture.compressionScalesM[index] = static_cast<float>(profile->stringDiameterM);
         fixture.felt[index] = {
             profile->forceScaleN,
             profile->compressionExponent,
@@ -370,7 +374,7 @@ void testOneHammerCouplesThreeIndependentStrings() {
     expect(coupler.prepare(
                0.010,
                fixture.crownRadiusM,
-               std::span<const double>(
+               std::span<const float>(
                    fixture.compressionScalesM.data(),
                    fixture.compressionScalesM.size()),
                std::span<physical_piano::physics::string::StringModalModel* const>(
@@ -477,7 +481,7 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
         return coupler.prepare(
             0.010,
             fixture.crownRadiusM,
-            std::span<const double>(
+            std::span<const float>(
                 fixture.compressionScalesM.data(),
                 fixture.compressionScalesM.size()),
             std::span<physical_piano::physics::string::StringModalModel* const>(
@@ -579,7 +583,7 @@ void testSharedHammerRejectsInvalidConfiguration() {
         std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
             fixture.felt.data(), fixture.felt.size());
     const auto scaleSpan =
-        std::span<const double>(
+        std::span<const float>(
             fixture.compressionScalesM.data(),
             fixture.compressionScalesM.size());
 
@@ -591,7 +595,7 @@ void testSharedHammerRejectsInvalidConfiguration() {
     invalidScales[1] = 0.0;
     expect(coupler.prepare(
                0.01, fixture.crownRadiusM,
-               std::span<const double>(invalidScales.data(), invalidScales.size()),
+               std::span<const float>(invalidScales.data(), invalidScales.size()),
                stringSpan, feltSpan) ==
                SharedHammerError::InvalidCompressionScale,
            "a zero per-string compression scale is rejected");
@@ -623,7 +627,7 @@ void testSharedHammerRejectsInvalidConfiguration() {
            "zero initial hammer velocity is rejected");
     expect(!coupler.isActive(),
            "invalid hammer trigger does not activate the coupler");
-    expect(coupler.trigger(std::numeric_limits<double>::max()) ==
+    expect(coupler.trigger(std::numeric_limits<float>::max()) ==
                SharedHammerError::NumericalFailure,
            "initial hammer kinetic-energy overflow is rejected");
     expect(!coupler.isActive(),

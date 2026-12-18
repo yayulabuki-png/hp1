@@ -11,17 +11,26 @@ namespace {
     return std::isfinite(value) && value > 0.0;
 }
 }
+
+bool PianoVoiceEngine::isSupportedSampleRate(double sampleRateHz) noexcept {
+    return std::any_of(
+        supportedSampleRatesHz.begin(), supportedSampleRatesHz.end(),
+        [sampleRateHz](double candidate) {
+            return std::abs(sampleRateHz - candidate) < 0.5;
+        });
+}
 PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
     std::size_t requestedModeCount,
     std::size_t requestedPolyphony) noexcept {
     reset();
     prepared_ = false;
     preparedNoteCount_ = 0U;
-    sampleRateHz_ = 0.0;
-    damperAmplitudePerSample_ = 0.0;
+    sampleRateHz_ = 0.0F;
+    damperAmplitudePerSample_ = 0.0F;
     requestedModeCount_ = 0U;
     maximumReleaseSamples_ = 0U;
-    if (!positiveFinite(sampleRateHz)) return PianoVoiceEngineError::InvalidSampleRate;
+    if (!positiveFinite(sampleRateHz) || !isSupportedSampleRate(sampleRateHz))
+        return PianoVoiceEngineError::InvalidSampleRate;
     if (requestedModeCount == 0U ||
         requestedModeCount > physics::string::StringModalModel::maximumModeCount)
         return PianoVoiceEngineError::InvalidModeCount;
@@ -56,13 +65,13 @@ PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
         }
         auto& noteTemplate = storage_->noteTemplates[static_cast<std::size_t>(
             key.midiNote - calibration::PianoScale::firstMidiNote)];
-        noteTemplate.crownRadiusM = feltProfile->hammerCrownRadiusM;
+        noteTemplate.crownRadiusM = static_cast<float>(feltProfile->hammerCrownRadiusM);
         noteTemplate.stringCount = key.stringsPerNote;
-        const double strikeRatio =
-            key.hammerStrikeDistanceFromNearEndM / key.speakingLengthM;
+        const float strikeRatio = static_cast<float>(
+            key.hammerStrikeDistanceFromNearEndM / key.speakingLengthM);
         const physics::string::StringModalConfiguration configuration{
             sampleRateHz, requestedModeCount, inharmonicity->averageB,
-            0.0, 0.0, strikeRatio, 0.5
+            0.0, 0.0, static_cast<double>(strikeRatio), 0.5
         };
         for (std::size_t i = 0U; i < noteTemplate.stringCount; ++i) {
             const auto parameters =
@@ -91,7 +100,7 @@ PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
                 feltProfile->forceScaleN, feltProfile->compressionExponent,
                 feltProfile->relaxationTimeSeconds, feltProfile->hysteresisRatio
             };
-            noteTemplate.compressionScalesM[i] = feltProfile->stringDiameterM;
+            noteTemplate.compressionScalesM[i] = static_cast<float>(feltProfile->stringDiameterM);
         }
         noteTemplate.prepared = true;
         ++preparedNoteCount_;
@@ -101,17 +110,17 @@ PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
         preparedNoteCount_ = 0U;
         return PianoVoiceEngineError::ReferenceDataUnavailable;
     }
-    sampleRateHz_ = sampleRateHz;
+    sampleRateHz_ = static_cast<float>(sampleRateHz);
     requestedModeCount_ = requestedModeCount;
     damperAmplitudePerSample_ =
-        std::exp(-1.0 / (sampleRateHz_ * damperTimeConstantSeconds));
+        std::exp(-1.0F / (sampleRateHz_ * damperTimeConstantSeconds));
     maximumReleaseSamples_ = static_cast<std::size_t>(
-        std::ceil(sampleRateHz_ * damperTimeConstantSeconds * 8.0));
+        std::ceil(sampleRateHz_ * damperTimeConstantSeconds * 8.0F));
     if (!positiveFinite(damperAmplitudePerSample_) ||
-        damperAmplitudePerSample_ >= 1.0 || maximumReleaseSamples_ == 0U) {
+        damperAmplitudePerSample_ >= 1.0FF || maximumReleaseSamples_ == 0U) {
         clearTemplates();
         preparedNoteCount_ = 0U;
-        sampleRateHz_ = 0.0;
+        sampleRateHz_ = 0.0F;
         return PianoVoiceEngineError::InvalidSampleRate;
     }
     activePolyphony_ = requestedPolyphony;
@@ -166,7 +175,7 @@ PianoVoiceEngineError PianoVoiceEngine::noteOn(int midiNote, int velocity) noexc
     }
     const auto hammerError = voice->hammer.prepare(
         prototypeHammerMassKg, noteTemplate.crownRadiusM,
-        std::span<const double>(voice->compressionScalesM.data(), voice->stringCount),
+        std::span<const float>(voice->compressionScalesM.data(), voice->stringCount),
         std::span<physics::string::StringModalModel* const>(
             voice->stringPointers.data(), voice->stringCount),
         std::span<const physics::hammer::StulovFeltConfiguration>(
@@ -176,9 +185,9 @@ PianoVoiceEngineError PianoVoiceEngine::noteOn(int midiNote, int velocity) noexc
         clearVoice(*voice);
         return PianoVoiceEngineError::HammerPreparationFailed;
     }
-    const double hammerVelocity =
+    const float hammerVelocity =
         prototypeMaximumHammerVelocityMPerSecond *
-        (static_cast<double>(velocity) / 127.0);
+        (static_cast<float>(velocity) / 127.0F);
     if (voice->hammer.trigger(hammerVelocity) !=
         physics::hammer::SharedHammerError::None) {
         clearVoice(*voice);
@@ -215,14 +224,14 @@ void PianoVoiceEngine::setSustainPedal(bool down) noexcept {
         }
     }
 }
-double PianoVoiceEngine::processSample() noexcept {
-    if (!prepared_ || !storage_) return 0.0;
-    double mixedVelocity = 0.0;
+float PianoVoiceEngine::processSample() noexcept {
+    if (!prepared_ || !storage_) return 0.0F;
+    float mixedVelocity = 0.0F;
     for (std::size_t voiceIndex = 0U; voiceIndex < activePolyphony_; ++voiceIndex) {
         auto& voice = storage_->voices[voiceIndex];
         if (!voice.active) continue;
 
-        double courseVelocity = 0.0;
+        float courseVelocity = 0.0F;
         if (voice.hammer.isActive()) {
             const auto hammerSample = voice.hammer.processSample();
             if (!hammerSample) {
@@ -237,7 +246,7 @@ double PianoVoiceEngine::processSample() noexcept {
             bool failed = false;
             for (std::size_t i = 0U; i < voice.stringCount; ++i) {
                 const auto stringSample =
-                    voice.strings[i].processSample(0.0, 0.0, false, false);
+                    voice.strings[i].processSample(0.0F, 0.0F, false, false);
                 if (!stringSample) {
                     failed = true;
                     break;
@@ -271,7 +280,7 @@ double PianoVoiceEngine::processSample() noexcept {
             }
         }
 
-        courseVelocity /= static_cast<double>(voice.stringCount);
+        courseVelocity /= static_cast<float>(voice.stringCount);
         if (!std::isfinite(courseVelocity)) {
             clearVoice(voice);
             continue;
@@ -280,9 +289,9 @@ double PianoVoiceEngine::processSample() noexcept {
     }
     if (!std::isfinite(mixedVelocity)) {
         reset();
-        return 0.0;
+        return 0.0F;
     }
-    return std::clamp(mixedVelocity * stringVelocityToAudioGain, -0.98, 0.98);
+    return std::clamp(mixedVelocity * stringVelocityToAudioGain, -0.98F, 0.98F);
 }
 bool PianoVoiceEngine::isPrepared() const noexcept {
     return prepared_ && storage_ != nullptr &&
@@ -292,7 +301,7 @@ bool PianoVoiceEngine::isPrepared() const noexcept {
 bool PianoVoiceEngine::isFinite() const noexcept {
     if (!isPrepared() || !storage_ ||
         !positiveFinite(damperAmplitudePerSample_) ||
-        damperAmplitudePerSample_ >= 1.0) return false;
+        damperAmplitudePerSample_ >= 1.0FF) return false;
     for (std::size_t voiceIndex = 0U; voiceIndex < activePolyphony_; ++voiceIndex) {
         const auto& voice = storage_->voices[voiceIndex];
         if (!voice.active) continue;
@@ -303,7 +312,7 @@ bool PianoVoiceEngine::isFinite() const noexcept {
     }
     return true;
 }
-double PianoVoiceEngine::getSampleRateHz() const noexcept { return sampleRateHz_; }
+float PianoVoiceEngine::getSampleRateHz() const noexcept { return sampleRateHz_; }
 std::size_t PianoVoiceEngine::getPreparedNoteCount() const noexcept { return preparedNoteCount_; }
 std::size_t PianoVoiceEngine::getActiveVoiceCount() const noexcept {
     if (!storage_) return 0U;
@@ -343,7 +352,7 @@ void PianoVoiceEngine::clearVoice(Voice& voice) noexcept {
     for (auto& model : voice.strings) model.reset();
     voice.stringPointers.fill(nullptr);
     voice.feltConfigurations = {};
-    voice.compressionScalesM.fill(0.0);
+    voice.compressionScalesM.fill(0.0F);
     voice.startOrder = 0U;
     voice.stringCount = 0U;
     voice.releaseSamples = 0U;

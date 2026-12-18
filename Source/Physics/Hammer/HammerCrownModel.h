@@ -12,9 +12,9 @@ enum class HammerCrownError {
 
 struct HammerCrownContactGeometry final {
     HammerCrownError error{HammerCrownError::None};
-    double crownRadiusM{};
-    double indentationM{};
-    double contactHalfWidthM{};
+    float crownRadiusM{};
+    float indentationM{};
+    float contactHalfWidthM{};
 
     [[nodiscard]] explicit operator bool() const noexcept {
         return error == HammerCrownError::None;
@@ -30,18 +30,18 @@ public:
     // logarithmically interpolated and values outside are clamped.
     [[nodiscard]] static HammerCrownError radiusForMidiNote(
         int midiNote,
-        double& radiusM) noexcept;
+        float& radiusM) noexcept;
 
     // Circular-arc crown approximation. Indentation is a physical length,
     // not the dimensionless Stulov compression variable.
     [[nodiscard]] static HammerCrownError contactHalfWidth(
-        double crownRadiusM,
-        double indentationM,
-        double& halfWidthM) noexcept;
+        float crownRadiusM,
+        float indentationM,
+        float& halfWidthM) noexcept;
 
     [[nodiscard]] static HammerCrownContactGeometry evaluate(
         int midiNote,
-        double indentationM) noexcept;
+        float indentationM) noexcept;
 };
 
 } // namespace physical_piano::physics::hammer

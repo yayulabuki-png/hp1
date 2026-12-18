@@ -23,10 +23,10 @@ struct StulovFeltConfiguration final {
 
 struct StulovFeltEvaluation final {
     StulovFeltError error{StulovFeltError::None};
-    double elasticForceN{};
-    double contactForceN{};
-    double storedFreeEnergyPerNormalizedUnit{};
-    double dissipationRatePerNormalizedUnitW{};
+    float elasticForceN{};
+    float contactForceN{};
+    float storedFreeEnergyPerNormalizedUnit{};
+    float dissipationRatePerNormalizedUnitW{};
 
     [[nodiscard]] explicit operator bool() const noexcept {
         return error == StulovFeltError::None;
@@ -46,35 +46,41 @@ public:
 
     // Evaluates F0 * max(0, u^p - epsilon*z) without changing memory state.
     [[nodiscard]] StulovFeltEvaluation evaluate(
-        double normalizedCompression,
+        float normalizedCompression,
         bool includeEnergyDiagnostics = true) const noexcept;
 
     // Exact first-order-hold update for linearly varying g(u)=u^p.
     [[nodiscard]] StulovFeltError advance(
-        double normalizedCompressionStart,
-        double normalizedCompressionEnd,
-        double timeStepSeconds) noexcept;
+        float normalizedCompressionStart,
+        float normalizedCompressionEnd,
+        float timeStepSeconds) noexcept;
 
-    [[nodiscard]] double getMemoryState() const noexcept;
+    [[nodiscard]] float getMemoryState() const noexcept;
     [[nodiscard]] bool isPrepared() const noexcept;
     [[nodiscard]] bool isFinite() const noexcept;
 
 private:
-    [[nodiscard]] double compressionPower(double normalizedCompression) const noexcept;
-    [[nodiscard]] double calculateFreeEnergyPerNormalizedUnit(
-        double normalizedCompression) const noexcept;
-    [[nodiscard]] double calculateDissipationRatePerNormalizedUnit(
-        double normalizedCompression) const noexcept;
+    [[nodiscard]] float compressionPower(float normalizedCompression) const noexcept;
+    [[nodiscard]] float calculateFreeEnergyPerNormalizedUnit(
+        float normalizedCompression) const noexcept;
+    [[nodiscard]] float calculateDissipationRatePerNormalizedUnit(
+        float normalizedCompression) const noexcept;
 
-    StulovFeltConfiguration configuration_{};
-    double memoryState_{};
-    mutable double cachedCompression_{};
-    mutable double cachedCompressionPower_{};
+    struct RuntimeConfiguration final {
+        float forceScaleN{};
+        float compressionExponent{};
+        float relaxationTimeSeconds{};
+        float hysteresisRatio{};
+    };
+    RuntimeConfiguration configuration_{};
+    float memoryState_{};
+    mutable float cachedCompression_{};
+    mutable float cachedCompressionPower_{};
     mutable bool compressionPowerCacheValid_{};
-    double cachedTimeStepSeconds_{};
-    double cachedDecay_{};
-    double cachedOneMinusDecay_{};
-    double cachedRampWeight_{};
+    float cachedTimeStepSeconds_{};
+    float cachedDecay_{};
+    float cachedOneMinusDecay_{};
+    float cachedRampWeight_{};
     bool timeStepCacheValid_{};
     bool prepared_{};
 };

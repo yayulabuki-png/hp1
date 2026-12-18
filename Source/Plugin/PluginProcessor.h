@@ -25,6 +25,7 @@ public:
     bool hasEditor() const override;
     juce::AudioProcessorEditor* createEditor() override;
     juce::AudioProcessorValueTreeState& getParameters() noexcept;
+    [[nodiscard]] double getPreparedSampleRateHz() const noexcept;
     void getStateInformation(juce::MemoryBlock& destinationData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 private:
@@ -33,6 +34,7 @@ private:
     void processBlockImpl(juce::AudioBuffer<SampleType>& buffer, juce::MidiBuffer& midiMessages);
     juce::AudioProcessorValueTreeState parameters_;
     std::atomic<float>* polyphonyChoiceValue_{};
+    std::atomic<float>* outputBitDepthValue_{};
     physical_piano::audio::PianoVoiceEngine voiceEngine_{};
     double preparedSampleRateHz_{};
     int preparedMaximumBlockSize_{};
