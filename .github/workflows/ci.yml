@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: physical-piano-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows-x64:
     name: MSVC x64 Release
