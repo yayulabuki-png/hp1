@@ -240,6 +240,96 @@ void testObservationReductionKernels() {
            "AVX2 observation reduction rejects a non-eight-lane tail");
 }
 
+void testInteriorProjectionKernels() {
+    using namespace physical_piano::physics::string::detail;
+    if (!cpuSupportsAvx2()) {
+        std::cout << "AVX2 unavailable on this runner; interior projection test skipped.\n";
+        return;
+    }
+
+    constexpr std::size_t modeCount = 24U;
+    constexpr std::size_t tableIntervals = 256U;
+    constexpr float maximumPhase = 8.0F;
+    constexpr float contactHalfWidthM = 0.4F;
+    const float tableScale =
+        static_cast<float>(tableIntervals) / maximumPhase;
+
+    alignas(32) std::array<float, 64U> waveNumber{};
+    alignas(32) std::array<float, 64U> forceShape{};
+    alignas(32) std::array<float, 64U> actualAvx2{};
+    alignas(32) std::array<float, 64U> actualFma{};
+    alignas(32) std::array<float, tableIntervals + 1U> sincTable{};
+
+    for (std::size_t index = 0U; index <= tableIntervals; ++index) {
+        const float phase = maximumPhase * static_cast<float>(index) /
+            static_cast<float>(tableIntervals);
+        sincTable[index] = index == 0U ? 1.0F : std::sin(phase) / phase;
+    }
+    for (std::size_t index = 0U; index < modeCount; ++index) {
+        const float lane = static_cast<float>(index + 1U);
+        waveNumber[index] = 0.1F + 0.13F * lane;
+        forceShape[index] = std::sin(lane * 0.17F);
+    }
+
+    const auto expectedProjection = [&](std::size_t index) {
+        const float phase = waveNumber[index] * contactHalfWidthM;
+        float sinc{};
+        if (phase <= 1.0F) {
+            const float phaseSquared = phase * phase;
+            const float phaseFourth = phaseSquared * phaseSquared;
+            const float phaseSixth = phaseFourth * phaseSquared;
+            const float phaseEighth = phaseFourth * phaseFourth;
+            const float phaseTenth = phaseEighth * phaseSquared;
+            sinc = 1.0F - phaseSquared / 6.0F +
+                phaseFourth / 120.0F - phaseSixth / 5040.0F +
+                phaseEighth / 362880.0F - phaseTenth / 39916800.0F;
+        } else {
+            const float position = phase * tableScale;
+            const auto lower = static_cast<std::size_t>(position);
+            const float fraction = position - static_cast<float>(lower);
+            sinc = (1.0F - fraction) * sincTable[lower] +
+                fraction * sincTable[lower + 1U];
+        }
+        return forceShape[index] * sinc;
+    };
+
+    const bool avx2Projected = calculateInteriorForceProjectionsAVX2(
+        modeCount, waveNumber.data(), forceShape.data(), contactHalfWidthM,
+        sincTable.data(), tableIntervals, maximumPhase, actualAvx2.data());
+    expect(avx2Projected,
+           "AVX2 interior-contact projection accepts aligned modal lanes");
+
+    bool fmaProjected = false;
+    if (cpuSupportsAvx2Fma()) {
+        fmaProjected = calculateInteriorForceProjectionsAVX2FMA(
+            modeCount, waveNumber.data(), forceShape.data(), contactHalfWidthM,
+            sincTable.data(), tableIntervals, maximumPhase, actualFma.data());
+        expect(fmaProjected,
+               "FMA3 interior-contact projection accepts aligned modal lanes");
+    }
+
+    for (std::size_t index = 0U; index < modeCount; ++index) {
+        const float expected = expectedProjection(index);
+        if (avx2Projected) {
+            expect(near(actualAvx2[index], expected),
+                   "AVX2 interior projection matches scalar polynomial/LUT reference");
+        }
+        if (fmaProjected) {
+            expect(near(actualFma[index], expected),
+                   "FMA3 interior projection matches scalar polynomial/LUT reference");
+        }
+    }
+
+    expect(!calculateInteriorForceProjectionsAVX2(
+               modeCount, waveNumber.data(), forceShape.data(), 4.0F,
+               sincTable.data(), tableIntervals, maximumPhase, actualAvx2.data()),
+           "AVX2 interior projection rejects phases outside the sinc table domain");
+    expect(!calculateInteriorForceProjectionsAVX2(
+               7U, waveNumber.data(), forceShape.data(), contactHalfWidthM,
+               sincTable.data(), tableIntervals, maximumPhase, actualAvx2.data()),
+           "AVX2 interior projection rejects non-eight-lane counts");
+}
+
 void testAlignedStructureOfArrays() {
     using physical_piano::physics::string::StringModalModel;
     expect(alignof(StringModalModel) >= 32U,
@@ -353,6 +443,7 @@ int main() {
     testZeroForceKernelMatchesFreeRecurrenceWithoutForceInputs();
     testFmaKernelMatchesScalarReference();
     testObservationReductionKernels();
+    testInteriorProjectionKernels();
     if (failures != 0) {
         std::cerr << failures << " modal-kernel test(s) failed.\n";
         return 1;
