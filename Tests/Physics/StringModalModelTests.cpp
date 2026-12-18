@@ -4,10 +4,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <iostream>
 #include <limits>
 
-namespace {
 
 int failures = 0;
 
