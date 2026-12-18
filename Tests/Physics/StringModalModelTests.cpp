@@ -276,6 +276,96 @@ void testAll88KeyReferenceProfileCanBePrepared() {
     }
 }
 
+void testFiniteWidthModalProjectionAndEndClipping() {
+    using physical_piano::calibration::PianoScale;
+    using physical_piano::physics::string::StringModalError;
+    using physical_piano::physics::string::StringModalModel;
+    using physical_piano::physics::string::StringPhysicalParameters;
+
+    constexpr double pi = 3.141592653589793238462643383279502884;
+
+    const auto a0Parameters = makeA0();
+    StringModalModel a0Model;
+    expect(a0Model.prepare(a0Parameters, makeConfiguration(192000.0)) ==
+               StringModalError::None,
+           "A0 model prepares for finite-width contact projection");
+    if (!a0Model.isPrepared()) {
+        return;
+    }
+
+    constexpr std::size_t modeIndex = 30U;
+    constexpr double interiorHalfWidthM = 0.010;
+    const double pointProjection =
+        a0Model.getModeForceProjection(modeIndex, 0.0);
+    const double waveNumber =
+        static_cast<double>(modeIndex + 1U) * pi /
+        a0Parameters.speakingLengthM;
+    const double phase = waveNumber * interiorHalfWidthM;
+    const double expectedInterior =
+        pointProjection * std::sin(phase) / phase;
+    const double actualInterior =
+        a0Model.getModeForceProjection(modeIndex, interiorHalfWidthM);
+    expect(std::abs(pointProjection) > 0.1,
+           "selected A0 mode has a nonzero point-strike shape");
+    expectNear(actualInterior, expectedInterior, 1.0e-6,
+               "interior window projection equals point shape times sinc");
+
+    const auto* c8Record = PianoScale::findEstoniaByMidiNote(108);
+    expect(c8Record != nullptr, "C8 reference scale row exists");
+    if (c8Record == nullptr) {
+        return;
+    }
+    const auto c8Parameters =
+        StringPhysicalParameters::fromNominalCourseRecord(*c8Record, 0U);
+    expect(c8Parameters.has_value(), "C8 physical string parameters are available");
+    if (!c8Parameters.has_value()) {
+        return;
+    }
+
+    auto c8Configuration = makeConfiguration(192000.0);
+    c8Configuration.inharmonicityB = 0.0214;
+    c8Configuration.forcePositionRatio =
+        c8Record->hammerStrikeDistanceFromNearEndM /
+        c8Record->speakingLengthM;
+    c8Configuration.observationPositionRatio = 0.5;
+
+    StringModalModel c8Model;
+    expect(c8Model.prepare(*c8Parameters, c8Configuration) ==
+               StringModalError::None,
+           "C8 model prepares for near-end clipping");
+    if (!c8Model.isPrepared() || c8Model.getActiveModeCount() < 2U) {
+        return;
+    }
+
+    constexpr double clippedHalfWidthM = 0.005;
+    const double strikePositionM =
+        c8Record->hammerStrikeDistanceFromNearEndM;
+    const double clippedRightM = strikePositionM + clippedHalfWidthM;
+    const double secondModeWaveNumber =
+        2.0 * pi / c8Parameters->speakingLengthM;
+    const double clippedPhase = secondModeWaveNumber * clippedRightM;
+    const double expectedClipped =
+        (1.0 - std::cos(clippedPhase)) / clippedPhase;
+    const double actualClipped =
+        c8Model.getModeForceProjection(1U, clippedHalfWidthM);
+
+    expect(strikePositionM < clippedHalfWidthM,
+           "C8 contact window crosses the near speaking termination");
+    expectNear(actualClipped, expectedClipped, 2.0e-6,
+               "clipped window is normalized across the remaining string span");
+
+    const auto negativeWidth =
+        c8Model.processSample(1.0, -1.0e-6);
+    expect(negativeWidth.error == StringModalError::InvalidContactWidth,
+           "negative contact half-width is rejected");
+    const auto nonFiniteWidth = c8Model.processSample(
+        1.0, std::numeric_limits<double>::quiet_NaN());
+    expect(nonFiniteWidth.error == StringModalError::InvalidContactWidth,
+           "non-finite contact half-width is rejected");
+    expect(c8Model.isFinite(),
+           "rejected contact widths do not corrupt modal state");
+}
+
 void testInvalidConfigurationAndForceAreRejected() {
     using physical_piano::physics::string::StringModalError;
     using physical_piano::physics::string::StringModalModel;
@@ -329,6 +419,7 @@ int main() {
     testExcitationAndFreeDecayEnergy();
     testCriticalAndOverdampedTransitions();
     testAll88KeyReferenceProfileCanBePrepared();
+    testFiniteWidthModalProjectionAndEndClipping();
     testInvalidConfigurationAndForceAreRejected();
 
     if (failures != 0) {

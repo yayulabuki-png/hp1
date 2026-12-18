@@ -1,5 +1,7 @@
 #include "../../Source/Calibration/PianoScale.h"
+#include "../../Source/Physics/Hammer/HammerCrownModel.h"
 #include "../../Source/Physics/Hammer/SharedHammerUnisonCoupler.h"
+#include "../../Source/Physics/Hammer/StulovFeltCalibration.h"
 #include "../../Source/Physics/Hammer/StulovFeltModel.h"
 #include "../../Source/Physics/String/StringModalModel.h"
 #include "../../Source/Physics/String/StringPhysicalParameters.h"
@@ -188,6 +190,8 @@ struct ThreeStringFixture final {
     std::array<physical_piano::physics::string::StringModalModel, 3U> models{};
     std::array<physical_piano::physics::string::StringModalModel*, 3U> pointers{};
     std::array<physical_piano::physics::hammer::StulovFeltConfiguration, 3U> felt{};
+    std::array<double, 3U> compressionScalesM{};
+    double crownRadiusM{};
     bool valid{};
 
     void rebindPointers() noexcept {
@@ -204,10 +208,12 @@ struct ThreeStringFixture final {
 
     ThreeStringFixture fixture;
     const auto* c4 = PianoScale::findEstoniaByMidiNote(60);
-    if (c4 == nullptr || c4->stringsPerNote != 3U) {
+    const auto profile = StulovFeltCalibration::forMidiNote(60);
+    if (c4 == nullptr || c4->stringsPerNote != 3U || !profile.has_value()) {
         return fixture;
     }
 
+    fixture.crownRadiusM = profile->hammerCrownRadiusM;
     const double strikePositionRatio =
         c4->hammerStrikeDistanceFromNearEndM / c4->speakingLengthM;
     for (std::size_t index = 0U; index < fixture.models.size(); ++index) {
@@ -233,7 +239,13 @@ struct ThreeStringFixture final {
         }
 
         fixture.pointers[index] = &fixture.models[index];
-        fixture.felt[index] = makeFeltConfiguration();
+        fixture.compressionScalesM[index] = profile->stringDiameterM;
+        fixture.felt[index] = {
+            profile->forceScaleN,
+            profile->compressionExponent,
+            profile->relaxationTimeSeconds,
+            profile->hysteresisRatio
+        };
     }
 
     fixture.valid = true;
@@ -252,13 +264,18 @@ void testOneHammerCouplesThreeIndependentStrings() {
     }
 
     SharedHammerUnisonCoupler coupler;
-    expect(coupler.prepare(0.010, 0.001,
-                           std::span<physical_piano::physics::string::StringModalModel* const>(
-                               fixture.pointers.data(), fixture.pointers.size()),
-                           std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
-                               fixture.felt.data(), fixture.felt.size())) ==
+    expect(coupler.prepare(
+               0.010,
+               fixture.crownRadiusM,
+               std::span<const double>(
+                   fixture.compressionScalesM.data(),
+                   fixture.compressionScalesM.size()),
+               std::span<physical_piano::physics::string::StringModalModel* const>(
+                   fixture.pointers.data(), fixture.pointers.size()),
+               std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
+                   fixture.felt.data(), fixture.felt.size())) ==
                SharedHammerError::None,
-           "one shared hammer prepares against three independently modelled strings");
+           "one shared crowned hammer prepares against three separate strings");
     expect(coupler.getStringCount() == 3U,
            "unison course retains three separate string states");
     expect(coupler.trigger(0.15) == SharedHammerError::None,
@@ -266,6 +283,7 @@ void testOneHammerCouplesThreeIndependentStrings() {
 
     bool observedContact = false;
     bool observedThreeWayForce = false;
+    bool observedFiniteWidth = false;
     physical_piano::physics::hammer::SharedHammerSample sample;
 
     for (int index = 0; index < 1200 && coupler.isActive(); ++index) {
@@ -301,6 +319,17 @@ void testOneHammerCouplesThreeIndependentStrings() {
         if (sample.activeContactCount == 3U) {
             observedThreeWayForce = true;
         }
+        for (std::size_t stringIndex = 0U;
+             stringIndex < sample.stringCount;
+             ++stringIndex) {
+            const double width = sample.stringContactHalfWidthsM[stringIndex];
+            expect(width >= 0.0 &&
+                       width <= fixture.crownRadiusM + 1.0e-15,
+                   "contact half-width does not exceed the crown radius");
+            if (sample.stringContactForcesN[stringIndex] > 0.0 && width > 0.0) {
+                observedFiniteWidth = true;
+            }
+        }
 
         expect(std::isfinite(sample.storedMechanicalEnergyJ) &&
                    sample.storedMechanicalEnergyJ >= 0.0,
@@ -313,7 +342,9 @@ void testOneHammerCouplesThreeIndependentStrings() {
 
     expect(observedContact, "hammer makes contact with the string course");
     expect(observedThreeWayForce,
-           "the shared hammer transmits contact force to all three unison strings");
+           "the shared hammer transmits force to all three unison strings");
+    expect(observedFiniteWidth,
+           "crown indentation produces finite nonzero contact width");
     for (const auto& stringModel : fixture.models) {
         expect(stringModel.getStoredEnergyJ() > 0.0,
                "each independent unison string receives vibrational energy");
@@ -341,6 +372,23 @@ void testSharedHammerRejectsInvalidConfiguration() {
     const auto feltSpan =
         std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
             fixture.felt.data(), fixture.felt.size());
+    const auto scaleSpan =
+        std::span<const double>(
+            fixture.compressionScalesM.data(),
+            fixture.compressionScalesM.size());
+
+    expect(coupler.prepare(
+               0.01, -0.001, scaleSpan, stringSpan, feltSpan) ==
+               SharedHammerError::InvalidCrownRadius,
+           "negative crown radius is rejected");
+    auto invalidScales = fixture.compressionScalesM;
+    invalidScales[1] = 0.0;
+    expect(coupler.prepare(
+               0.01, fixture.crownRadiusM,
+               std::span<const double>(invalidScales.data(), invalidScales.size()),
+               stringSpan, feltSpan) ==
+               SharedHammerError::InvalidCompressionScale,
+           "a zero per-string compression scale is rejected");
 
     expect(coupler.prepare(0.0, 0.001, stringSpan, feltSpan) ==
                SharedHammerError::InvalidHammerMass,
@@ -379,6 +427,8 @@ void testSharedHammerRejectsInvalidConfiguration() {
 } // namespace
 
 int main() {
+    testHammerCrownGeometryAndKeyInterpolation();
+    testStulovFeltLiteratureCalibrationAnchors();
     testStulovConstantCompressionMemoryRelaxation();
     testStulovFirstOrderHoldRampUpdate();
     testStulovSmallStepRampIsStable();

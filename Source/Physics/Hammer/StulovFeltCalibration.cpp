@@ -18,7 +18,7 @@ struct FeltAnchor final {
 constexpr std::array<FeltAnchor, 3U> anchors{{
     {21, 200600.0, 2.95, 11.5e-6, 0.947, 0.0049},
     {57, 9430.0,  3.40,  5.5e-6, 0.968, 0.001075},
-    {93, 9310.0,  3.12,  2.1e-6, 0.985, 0.000875}
+    {93, 10660.0, 3.15,  2.1e-6, 0.985, 0.000875}
 }};
 
 constexpr std::array<double, 3U> crownRadiusM{{

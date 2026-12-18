@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../String/StringModalModel.h"
+#include "HammerCrownModel.h"
 #include "StulovFeltModel.h"
 
 #include <array>
@@ -13,6 +14,7 @@ enum class SharedHammerError {
     None = 0,
     InvalidHammerMass,
     InvalidCompressionScale,
+    InvalidCrownRadius,
     InvalidStringCount,
     InvalidStringPointer,
     StringNotPrepared,
@@ -34,6 +36,7 @@ struct SharedHammerSample final {
     double dissipatedEnergyJ{};
     double energyBalanceResidualJ{};
     std::array<double, 3U> stringContactForcesN{};
+    std::array<double, 3U> stringContactHalfWidthsM{};
     std::size_t stringCount{};
     std::size_t activeContactCount{};
 
@@ -48,24 +51,26 @@ public:
 
     SharedHammerUnisonCoupler() = default;
 
-    // Strings must be prepared with their observation point at the hammer strike
-    // coordinate. Each string gets its own felt memory state, but all contact
-    // forces act on one shared hammer mass.
+    // Compatibility path: one compression scale for all strings and zero
+    // crown radius, which explicitly selects point excitation.
     [[nodiscard]] SharedHammerError prepare(
         double hammerMassKg,
         double normalizedCompressionScaleM,
         std::span<physical_piano::physics::string::StringModalModel* const> strings,
         std::span<const StulovFeltConfiguration> feltConfigurations) noexcept;
 
-    // Starts a new strike without clearing resonating string states.
+    // Finite-width path: every string has its own physical compression scale,
+    // while the shared hammer has one key-dependent crown radius.
+    [[nodiscard]] SharedHammerError prepare(
+        double hammerMassKg,
+        double hammerCrownRadiusM,
+        std::span<const double> compressionScalesM,
+        std::span<physical_piano::physics::string::StringModalModel* const> strings,
+        std::span<const StulovFeltConfiguration> feltConfigurations) noexcept;
+
     [[nodiscard]] SharedHammerError trigger(
         double initialHammerVelocityMPerSecond) noexcept;
-
     void reset() noexcept;
-
-    // One sample of staggered explicit contact coupling. Forces are evaluated
-    // from the beginning-of-step compression and held constant over this sample.
-    // The returned energy ledger exposes the discrete coupling balance for audit.
     [[nodiscard]] SharedHammerSample processSample() noexcept;
 
     [[nodiscard]] bool isPrepared() const noexcept;
@@ -73,22 +78,24 @@ public:
     [[nodiscard]] std::size_t getStringCount() const noexcept;
     [[nodiscard]] double getHammerPositionM() const noexcept;
     [[nodiscard]] double getHammerVelocityMPerSecond() const noexcept;
+    [[nodiscard]] double getHammerCrownRadiusM() const noexcept;
     [[nodiscard]] double getDissipatedEnergyJ() const noexcept;
     [[nodiscard]] bool isFinite() const noexcept;
 
 private:
     [[nodiscard]] double normalizedCompression(
+        std::size_t stringIndex,
         double hammerPositionM,
         double stringDisplacementM) const noexcept;
-
     [[nodiscard]] double calculateStoredMechanicalEnergyJ() const noexcept;
 
     std::array<physical_piano::physics::string::StringModalModel*,
                maximumStringsPerCourse> strings_{};
     std::array<StulovFeltModel, maximumStringsPerCourse> feltModels_{};
+    std::array<double, maximumStringsPerCourse> compressionScalesM_{};
     std::size_t stringCount_{};
     double hammerMassKg_{};
-    double compressionScaleM_{};
+    double hammerCrownRadiusM_{};
     double sampleRateHz_{};
     double hammerPositionM_{};
     double hammerVelocityMPerSecond_{};

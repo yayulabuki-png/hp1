@@ -22,16 +22,49 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
     double normalizedCompressionScaleM,
     std::span<physical_piano::physics::string::StringModalModel* const> strings,
     std::span<const StulovFeltConfiguration> feltConfigurations) noexcept {
+    if (!positiveFinite(hammerMassKg)) {
+        reset();
+        return SharedHammerError::InvalidHammerMass;
+    }
+    if (!positiveFinite(normalizedCompressionScaleM)) {
+        reset();
+        return SharedHammerError::InvalidCompressionScale;
+    }
+    if (strings.empty() || strings.size() > maximumStringsPerCourse ||
+        strings.size() != feltConfigurations.size()) {
+        reset();
+        return SharedHammerError::InvalidStringCount;
+    }
+
+    std::array<double, maximumStringsPerCourse> scales{};
+    for (std::size_t index = 0U; index < strings.size(); ++index) {
+        scales[index] = normalizedCompressionScaleM;
+    }
+    return prepare(
+        hammerMassKg,
+        0.0,
+        std::span<const double>(scales.data(), strings.size()),
+        strings,
+        feltConfigurations);
+}
+
+SharedHammerError SharedHammerUnisonCoupler::prepare(
+    double hammerMassKg,
+    double hammerCrownRadiusM,
+    std::span<const double> compressionScalesM,
+    std::span<physical_piano::physics::string::StringModalModel* const> strings,
+    std::span<const StulovFeltConfiguration> feltConfigurations) noexcept {
     reset();
 
     if (!positiveFinite(hammerMassKg)) {
         return SharedHammerError::InvalidHammerMass;
     }
-    if (!positiveFinite(normalizedCompressionScaleM)) {
-        return SharedHammerError::InvalidCompressionScale;
+    if (!nonNegativeFinite(hammerCrownRadiusM)) {
+        return SharedHammerError::InvalidCrownRadius;
     }
     if (strings.empty() || strings.size() > maximumStringsPerCourse ||
-        strings.size() != feltConfigurations.size()) {
+        strings.size() != feltConfigurations.size() ||
+        strings.size() != compressionScalesM.size()) {
         return SharedHammerError::InvalidStringCount;
     }
 
@@ -42,6 +75,10 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
     }
 
     for (std::size_t index = 0U; index < strings.size(); ++index) {
+        if (!positiveFinite(compressionScalesM[index])) {
+            reset();
+            return SharedHammerError::InvalidCompressionScale;
+        }
         if (strings[index] == nullptr) {
             reset();
             return SharedHammerError::InvalidStringPointer;
@@ -56,23 +93,27 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
             reset();
             return SharedHammerError::StringNotPrepared;
         }
+
         const double candidateRate = strings[index]->getSampleRateHz();
         if (std::abs(candidateRate - sampleRate) >
             std::max(1.0e-9, sampleRate * 1.0e-12)) {
             reset();
             return SharedHammerError::SampleRateMismatch;
         }
-        const auto feltError = feltModels_[index].prepare(feltConfigurations[index]);
+        const auto feltError =
+            feltModels_[index].prepare(feltConfigurations[index]);
         if (feltError != StulovFeltError::None) {
             reset();
             return SharedHammerError::FeltModelFailure;
         }
+
         strings_[index] = strings[index];
+        compressionScalesM_[index] = compressionScalesM[index];
     }
 
     stringCount_ = strings.size();
     hammerMassKg_ = hammerMassKg;
-    compressionScaleM_ = normalizedCompressionScaleM;
+    hammerCrownRadiusM_ = hammerCrownRadiusM;
     sampleRateHz_ = sampleRate;
     prepared_ = true;
     active_ = false;
@@ -99,10 +140,11 @@ SharedHammerError SharedHammerUnisonCoupler::trigger(
         initialHammerVelocityMPerSecond * initialHammerVelocityMPerSecond;
     initialStringEnergyJ_ = 0.0;
     initialFeltEnergyJ_ = 0.0;
+
     for (std::size_t index = 0U; index < stringCount_; ++index) {
         initialStringEnergyJ_ += strings_[index]->getStoredEnergyJ();
         const double initialCompression = normalizedCompression(
-            hammerPositionM_,
+            index, hammerPositionM_,
             strings_[index]->getObservationDisplacementM());
         const auto initialFelt = feltModels_[index].evaluate(initialCompression);
         if (!initialFelt) {
@@ -114,8 +156,10 @@ SharedHammerError SharedHammerUnisonCoupler::trigger(
             return SharedHammerError::FeltModelFailure;
         }
         initialFeltEnergyJ_ +=
-            initialFelt.storedFreeEnergyPerNormalizedUnit * compressionScaleM_;
+            initialFelt.storedFreeEnergyPerNormalizedUnit *
+            compressionScalesM_[index];
     }
+
     if (!std::isfinite(initialHammerKineticEnergyJ_) ||
         !nonNegativeFinite(initialStringEnergyJ_) ||
         !nonNegativeFinite(initialFeltEnergyJ_)) {
@@ -137,9 +181,10 @@ void SharedHammerUnisonCoupler::reset() noexcept {
     for (auto& felt : feltModels_) {
         felt.reset();
     }
+    compressionScalesM_.fill(0.0);
     stringCount_ = 0U;
     hammerMassKg_ = 0.0;
-    compressionScaleM_ = 0.0;
+    hammerCrownRadiusM_ = 0.0;
     sampleRateHz_ = 0.0;
     hammerPositionM_ = 0.0;
     hammerVelocityMPerSecond_ = 0.0;
@@ -162,6 +207,7 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
     const double timeStep = 1.0 / sampleRateHz_;
     std::array<double, maximumStringsPerCourse> compressionStart{};
     std::array<double, maximumStringsPerCourse> forceN{};
+    std::array<double, maximumStringsPerCourse> contactHalfWidthsM{};
     std::array<double, maximumStringsPerCourse> initialDissipationRate{};
 
     double totalForce = 0.0;
@@ -175,8 +221,29 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
             return {SharedHammerError::NumericalFailure};
         }
 
+        const double indentation =
+            std::max(0.0, hammerPositionM_ - stringDisplacement);
+        if (!nonNegativeFinite(indentation)) {
+            active_ = false;
+            return {SharedHammerError::NumericalFailure};
+        }
+
         compressionStart[index] =
-            normalizedCompression(hammerPositionM_, stringDisplacement);
+            indentation / compressionScalesM_[index];
+        if (!nonNegativeFinite(compressionStart[index])) {
+            active_ = false;
+            return {SharedHammerError::NumericalFailure};
+        }
+
+        if (hammerCrownRadiusM_ > 0.0) {
+            const auto crownError = HammerCrownModel::contactHalfWidth(
+                hammerCrownRadiusM_, indentation, contactHalfWidthsM[index]);
+            if (crownError != HammerCrownError::None) {
+                active_ = false;
+                return {SharedHammerError::NumericalFailure};
+            }
+        }
+
         const auto evaluation =
             feltModels_[index].evaluate(compressionStart[index]);
         if (!evaluation) {
@@ -199,7 +266,8 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
     }
 
     for (std::size_t index = 0U; index < stringCount_; ++index) {
-        const auto stringSample = strings_[index]->processSample(forceN[index]);
+        const auto stringSample = strings_[index]->processSample(
+            forceN[index], contactHalfWidthsM[index]);
         if (!stringSample) {
             active_ = false;
             return {SharedHammerError::StringModelFailure};
@@ -225,8 +293,18 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
     for (std::size_t index = 0U; index < stringCount_; ++index) {
         const double stringDisplacement =
             strings_[index]->getObservationDisplacementM();
-        const double compressionEnd =
-            normalizedCompression(newHammerPosition, stringDisplacement);
+        if (!std::isfinite(stringDisplacement)) {
+            active_ = false;
+            return {SharedHammerError::NumericalFailure};
+        }
+
+        const double compressionEnd = normalizedCompression(
+            index, newHammerPosition, stringDisplacement);
+        if (!nonNegativeFinite(compressionEnd)) {
+            active_ = false;
+            return {SharedHammerError::NumericalFailure};
+        }
+
         const auto advanceError = feltModels_[index].advance(
             compressionStart[index], compressionEnd, timeStep);
         if (advanceError != StulovFeltError::None) {
@@ -243,7 +321,7 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
         incrementalDissipation += 0.5 *
             (initialDissipationRate[index] +
              endEvaluation.dissipationRatePerNormalizedUnitW) *
-            compressionScaleM_ * timeStep;
+            compressionScalesM_[index] * timeStep;
     }
 
     if (!nonNegativeFinite(incrementalDissipation)) {
@@ -279,9 +357,11 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
     result.stringCount = stringCount_;
     result.activeContactCount = activeContacts;
     result.stringContactForcesN = forceN;
+    result.stringContactHalfWidthsM = contactHalfWidthsM;
 
     if (!std::isfinite(result.storedMechanicalEnergyJ) ||
-        !nonNegativeFinite(result.dissipatedEnergyJ)) {
+        !nonNegativeFinite(result.dissipatedEnergyJ) ||
+        !std::isfinite(result.energyBalanceResidualJ)) {
         active_ = false;
         return {SharedHammerError::NumericalFailure};
     }
@@ -309,13 +389,17 @@ double SharedHammerUnisonCoupler::getHammerVelocityMPerSecond() const noexcept {
     return hammerVelocityMPerSecond_;
 }
 
+double SharedHammerUnisonCoupler::getHammerCrownRadiusM() const noexcept {
+    return hammerCrownRadiusM_;
+}
+
 double SharedHammerUnisonCoupler::getDissipatedEnergyJ() const noexcept {
     return dissipatedEnergyJ_;
 }
 
 bool SharedHammerUnisonCoupler::isFinite() const noexcept {
     if (!prepared_ || !positiveFinite(hammerMassKg_) ||
-        !positiveFinite(compressionScaleM_) ||
+        !nonNegativeFinite(hammerCrownRadiusM_) ||
         !positiveFinite(sampleRateHz_) ||
         !std::isfinite(hammerPositionM_) ||
         !std::isfinite(hammerVelocityMPerSecond_) ||
@@ -325,20 +409,30 @@ bool SharedHammerUnisonCoupler::isFinite() const noexcept {
     }
 
     for (std::size_t index = 0U; index < stringCount_; ++index) {
-        if (strings_[index] == nullptr || !strings_[index]->isFinite() ||
+        if (strings_[index] == nullptr ||
+            !positiveFinite(compressionScalesM_[index]) ||
+            !strings_[index]->isFinite() ||
             !feltModels_[index].isFinite()) {
             return false;
         }
     }
-
     return std::isfinite(calculateStoredMechanicalEnergyJ());
 }
 
 double SharedHammerUnisonCoupler::normalizedCompression(
+    std::size_t stringIndex,
     double hammerPositionM,
     double stringDisplacementM) const noexcept {
-    return std::max(0.0, (hammerPositionM - stringDisplacementM) /
-                          compressionScaleM_);
+    if (stringIndex >= stringCount_ ||
+        !std::isfinite(hammerPositionM) ||
+        !std::isfinite(stringDisplacementM) ||
+        !positiveFinite(compressionScalesM_[stringIndex])) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    const double indentation =
+        std::max(0.0, hammerPositionM - stringDisplacementM);
+    return indentation / compressionScalesM_[stringIndex];
 }
 
 double SharedHammerUnisonCoupler::calculateStoredMechanicalEnergyJ() const noexcept {
@@ -347,15 +441,15 @@ double SharedHammerUnisonCoupler::calculateStoredMechanicalEnergyJ() const noexc
 
     for (std::size_t index = 0U; index < stringCount_; ++index) {
         energy += strings_[index]->getStoredEnergyJ();
-        const double compression =
-            normalizedCompression(hammerPositionM_,
-                                  strings_[index]->getObservationDisplacementM());
+        const double compression = normalizedCompression(
+            index, hammerPositionM_,
+            strings_[index]->getObservationDisplacementM());
         const auto feltEnergy = feltModels_[index].evaluate(compression);
         if (!feltEnergy) {
             return std::numeric_limits<double>::quiet_NaN();
         }
         energy += feltEnergy.storedFreeEnergyPerNormalizedUnit *
-                  compressionScaleM_;
+                  compressionScalesM_[index];
     }
     return energy;
 }
