@@ -257,7 +257,7 @@ float PianoVoiceEngine::processSample() noexcept {
                     failed = true;
                 } else {
                     for (std::size_t i = 1U; i < voice.stringCount; ++i) {
-                        if (!voice.strings[i].copyStateFrom(voice.strings[0])) {
+                        if (!voice.strings[i].copyStateFromKnownEquivalent(voice.strings[0])) {
                             failed = true;
                             break;
                         }
@@ -288,7 +288,7 @@ float PianoVoiceEngine::processSample() noexcept {
                 failed = voice.strings[0].scaleState(damperAmplitudePerSample_) !=
                     physics::string::StringModalError::None;
                 for (std::size_t i = 1U; !failed && i < voice.stringCount; ++i) {
-                    failed = !voice.strings[i].copyStateFrom(voice.strings[0]);
+                    failed = !voice.strings[i].copyStateFromKnownEquivalent(voice.strings[0]);
                 }
             } else {
                 for (std::size_t i = 0U; i < voice.stringCount; ++i) {
