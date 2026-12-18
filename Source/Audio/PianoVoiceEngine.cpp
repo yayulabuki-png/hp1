@@ -250,14 +250,31 @@ float PianoVoiceEngine::processSample() noexcept {
             }
         } else {
             bool failed = false;
-            for (std::size_t i = 0U; i < voice.stringCount; ++i) {
+            if (voice.hammer.usesEquivalentStringFastPath()) {
                 const auto stringSample =
-                    voice.strings[i].processSample(0.0F, 0.0F, false, false);
+                    voice.strings[0].processSample(0.0F, 0.0F, false, false);
                 if (!stringSample) {
                     failed = true;
-                    break;
+                } else {
+                    for (std::size_t i = 1U; i < voice.stringCount; ++i) {
+                        if (!voice.strings[i].copyStateFrom(voice.strings[0])) {
+                            failed = true;
+                            break;
+                        }
+                    }
+                    courseVelocity = stringSample.velocityMPerSecond *
+                        static_cast<float>(voice.stringCount);
                 }
-                courseVelocity += stringSample.velocityMPerSecond;
+            } else {
+                for (std::size_t i = 0U; i < voice.stringCount; ++i) {
+                    const auto stringSample =
+                        voice.strings[i].processSample(0.0F, 0.0F, false, false);
+                    if (!stringSample) {
+                        failed = true;
+                        break;
+                    }
+                    courseVelocity += stringSample.velocityMPerSecond;
+                }
             }
             if (failed) {
                 clearVoice(voice);
@@ -267,11 +284,19 @@ float PianoVoiceEngine::processSample() noexcept {
 
         if (voice.damperEngaged) {
             bool failed = false;
-            for (std::size_t i = 0U; i < voice.stringCount; ++i) {
-                if (voice.strings[i].scaleState(damperAmplitudePerSample_) !=
-                    physics::string::StringModalError::None) {
-                    failed = true;
-                    break;
+            if (voice.hammer.usesEquivalentStringFastPath()) {
+                failed = voice.strings[0].scaleState(damperAmplitudePerSample_) !=
+                    physics::string::StringModalError::None;
+                for (std::size_t i = 1U; !failed && i < voice.stringCount; ++i) {
+                    failed = !voice.strings[i].copyStateFrom(voice.strings[0]);
+                }
+            } else {
+                for (std::size_t i = 0U; i < voice.stringCount; ++i) {
+                    if (voice.strings[i].scaleState(damperAmplitudePerSample_) !=
+                        physics::string::StringModalError::None) {
+                        failed = true;
+                        break;
+                    }
                 }
             }
             if (failed) {
