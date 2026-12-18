@@ -14,10 +14,10 @@ namespace physical_piano::physics::string::detail {
 bool advanceModesAVX2(
     std::size_t modeCount,
     double appliedForceN,
-    double modalMassKg,
     double* displacementM,
     double* velocityMPerSecond,
     const double* angularFrequencySquared,
+    const double* inverseModalMassOmegaSquared,
     const double* dampingPerSecond,
     const double* transitionCosine,
     const double* transitionSineOverFrequency,
@@ -25,14 +25,15 @@ bool advanceModesAVX2(
 #if PHYSICAL_PIANO_X86
     if ((modeCount % 4U) != 0U ||
         displacementM == nullptr || velocityMPerSecond == nullptr ||
-        angularFrequencySquared == nullptr || dampingPerSecond == nullptr ||
+        angularFrequencySquared == nullptr ||
+        inverseModalMassOmegaSquared == nullptr ||
+        dampingPerSecond == nullptr ||
         transitionCosine == nullptr ||
         transitionSineOverFrequency == nullptr || forceProjection == nullptr) {
         return false;
     }
 
     const __m256d force = _mm256_set1_pd(appliedForceN);
-    const __m256d modalMass = _mm256_set1_pd(modalMassKg);
     const __m256d absoluteMask = _mm256_castsi256_pd(
         _mm256_set1_epi64x(static_cast<long long>(0x7fffffffffffffffULL)));
     const __m256d maximumFinite =
@@ -57,10 +58,10 @@ bool advanceModesAVX2(
         // Match the scalar recurrence's operation order and avoid FMA so the
         // vector kernel preserves the same one-sample transition numerically.
         const __m256d modalForce = _mm256_mul_pd(force, projection);
-        const __m256d equilibriumDenominator =
-            _mm256_mul_pd(modalMass, omegaSquared);
+        const __m256d inverseEquilibriumDenominator =
+            _mm256_load_pd(inverseModalMassOmegaSquared + index);
         const __m256d equilibriumDisplacement =
-            _mm256_div_pd(modalForce, equilibriumDenominator);
+            _mm256_mul_pd(modalForce, inverseEquilibriumDenominator);
         const __m256d initialDisplacement =
             _mm256_sub_pd(oldDisplacement, equilibriumDisplacement);
         const __m256d slope =
@@ -107,10 +108,10 @@ bool advanceModesAVX2(
 #else
     (void)modeCount;
     (void)appliedForceN;
-    (void)modalMassKg;
     (void)displacementM;
     (void)velocityMPerSecond;
     (void)angularFrequencySquared;
+    (void)inverseModalMassOmegaSquared;
     (void)dampingPerSecond;
     (void)transitionCosine;
     (void)transitionSineOverFrequency;

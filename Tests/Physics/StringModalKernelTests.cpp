@@ -42,21 +42,28 @@ void testVectorKernelMatchesScalarRecurrence() {
     alignas(32) std::array<double, count> vectorVelocity{};
     alignas(32) std::array<double, count> scalarVelocity{};
     alignas(32) std::array<double, count> omegaSquared{};
+    alignas(32) std::array<double, count> inverseModalMassOmegaSquared{};
     alignas(32) std::array<double, count> damping{};
     alignas(32) std::array<double, count> transitionCosine{};
     alignas(32) std::array<double, count> transitionSineOverFrequency{};
     alignas(32) std::array<double, count> projections{};
 
+    constexpr double modalMassKg = 0.0125;
     expect((reinterpret_cast<std::uintptr_t>(vectorDisplacement.data()) % 32U) == 0U,
            "modal state test buffers are 32-byte aligned");
     expect((reinterpret_cast<std::uintptr_t>(omegaSquared.data()) % 32U) == 0U,
            "modal coefficient test buffers are 32-byte aligned");
+    expect((reinterpret_cast<std::uintptr_t>(
+                inverseModalMassOmegaSquared.data()) % 32U) == 0U,
+           "modal reciprocal test buffers are 32-byte aligned");
 
     for (std::size_t index = 0U; index < count; ++index) {
         const double lane = static_cast<double>(index + 1U);
         vectorDisplacement[index] = 1.0e-5 * std::sin(lane * 0.17);
         vectorVelocity[index] = 2.0e-3 * std::cos(lane * 0.11);
         omegaSquared[index] = 1.0e5 + lane * 3.7e4;
+        inverseModalMassOmegaSquared[index] =
+            1.0 / (modalMassKg * omegaSquared[index]);
         damping[index] = 1.0 + lane * 0.25;
         transitionCosine[index] = 0.91 - lane * 1.0e-4;
         transitionSineOverFrequency[index] = 1.4e-5 + lane * 1.0e-8;
@@ -66,7 +73,6 @@ void testVectorKernelMatchesScalarRecurrence() {
     scalarVelocity = vectorVelocity;
 
     constexpr double appliedForceN = 1200.0;
-    constexpr double modalMassKg = 0.0125;
     for (std::size_t index = 0U; index < count; ++index) {
         const double modalForce = appliedForceN * projections[index];
         const double equilibrium =
@@ -97,10 +103,10 @@ void testVectorKernelMatchesScalarRecurrence() {
     const bool advanced = advanceModesAVX2(
         count,
         appliedForceN,
-        modalMassKg,
         vectorDisplacement.data(),
         vectorVelocity.data(),
         omegaSquared.data(),
+        inverseModalMassOmegaSquared.data(),
         damping.data(),
         transitionCosine.data(),
         transitionSineOverFrequency.data(),
@@ -117,9 +123,10 @@ void testVectorKernelMatchesScalarRecurrence() {
     }
 
     expect(!advanceModesAVX2(
-               3U, appliedForceN, modalMassKg,
+               3U, appliedForceN,
                vectorDisplacement.data(), vectorVelocity.data(),
-               omegaSquared.data(), damping.data(), transitionCosine.data(),
+               omegaSquared.data(), inverseModalMassOmegaSquared.data(),
+               damping.data(), transitionCosine.data(),
                transitionSineOverFrequency.data(), projections.data()),
            "AVX2 kernel rejects a non-four-lane tail");
 }

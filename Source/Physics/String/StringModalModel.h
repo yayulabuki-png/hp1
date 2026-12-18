@@ -117,6 +117,7 @@ private:
     alignas(32) std::array<double, maximumModeCount> displacementM_{};
     alignas(32) std::array<double, maximumModeCount> velocityMPerSecond_{};
     alignas(32) std::array<double, maximumModeCount> angularFrequencySquared_{};
+    alignas(32) std::array<double, maximumModeCount> inverseModalMassOmegaSquared_{};
     alignas(32) std::array<double, maximumModeCount> dampingPerSecond_{};
     alignas(32) std::array<double, maximumModeCount> transitionCosine_{};
     alignas(32) std::array<double, maximumModeCount> transitionSineOverFrequency_{};

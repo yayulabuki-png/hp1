@@ -12,10 +12,10 @@ namespace physical_piano::physics::string::detail {
 [[nodiscard]] bool advanceModesAVX2(
     std::size_t modeCount,
     double appliedForceN,
-    double modalMassKg,
     double* displacementM,
     double* velocityMPerSecond,
     const double* angularFrequencySquared,
+    const double* inverseModalMassOmegaSquared,
     const double* dampingPerSecond,
     const double* transitionCosine,
     const double* transitionSineOverFrequency,

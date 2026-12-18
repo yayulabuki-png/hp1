@@ -135,6 +135,7 @@ void StringModalModel::clearPreparedState() noexcept {
     displacementM_.fill(0.0);
     velocityMPerSecond_.fill(0.0);
     angularFrequencySquared_.fill(0.0);
+    inverseModalMassOmegaSquared_.fill(0.0);
     dampingPerSecond_.fill(0.0);
     transitionCosine_.fill(0.0);
     transitionSineOverFrequency_.fill(0.0);
@@ -283,6 +284,8 @@ StringModalError StringModalModel::prepare(
         const double angularFrequency = twoPi * partialFrequency.value;
         const double angularFrequencySquared =
             angularFrequency * angularFrequency;
+        const double inverseModalMassOmegaSquared =
+            1.0 / (modalMass * angularFrequencySquared);
         const double dampingSquared = damping * damping;
         const double dampingDifference =
             angularFrequencySquared - dampingSquared;
@@ -325,6 +328,7 @@ StringModalError StringModalModel::prepare(
         if (!positiveFinite(partialFrequency.value) ||
             !nonNegativeFinite(damping) ||
             !positiveFinite(angularFrequencySquared) ||
+            !positiveFinite(inverseModalMassOmegaSquared) ||
             !positiveFinite(waveNumber) ||
             !std::isfinite(transitionCosine) ||
             !std::isfinite(transitionSineOverFrequency) ||
@@ -336,6 +340,8 @@ StringModalError StringModalModel::prepare(
         displacementM_[modeIndex] = 0.0;
         velocityMPerSecond_[modeIndex] = 0.0;
         angularFrequencySquared_[modeIndex] = angularFrequencySquared;
+        inverseModalMassOmegaSquared_[modeIndex] =
+            inverseModalMassOmegaSquared;
         dampingPerSecond_[modeIndex] = damping;
         transitionCosine_[modeIndex] = transitionCosine;
         transitionSineOverFrequency_[modeIndex] =
@@ -422,10 +428,10 @@ StringModalSample StringModalModel::processSample(
         if (!detail::advanceModesAVX2(
                 vectorModeCount,
                 appliedForceN,
-                modalMassKg_,
                 displacementM_.data(),
                 velocityMPerSecond_.data(),
                 angularFrequencySquared_.data(),
+                inverseModalMassOmegaSquared_.data(),
                 dampingPerSecond_.data(),
                 transitionCosine_.data(),
                 transitionSineOverFrequency_.data(),
@@ -557,6 +563,7 @@ bool StringModalModel::isFinite() const noexcept {
         if (!std::isfinite(displacementM_[index]) ||
             !std::isfinite(velocityMPerSecond_[index]) ||
             !positiveFinite(angularFrequencySquared_[index]) ||
+            !positiveFinite(inverseModalMassOmegaSquared_[index]) ||
             !nonNegativeFinite(dampingPerSecond_[index]) ||
             !std::isfinite(transitionCosine_[index]) ||
             !std::isfinite(transitionSineOverFrequency_[index]) ||
@@ -646,7 +653,7 @@ bool StringModalModel::advanceModeExactly(
     const double omegaSquared = angularFrequencySquared_[modeIndex];
     const double damping = dampingPerSecond_[modeIndex];
     const double equilibriumDisplacement =
-        appliedModalForceN / (modalMassKg_ * omegaSquared);
+        appliedModalForceN * inverseModalMassOmegaSquared_[modeIndex];
 
     if (!std::isfinite(equilibriumDisplacement)) {
         return false;
