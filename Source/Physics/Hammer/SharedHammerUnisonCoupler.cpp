@@ -91,6 +91,13 @@ SharedHammerError SharedHammerUnisonCoupler::trigger(
     initialHammerKineticEnergyJ_ =
         0.5 * hammerMassKg_ *
         initialHammerVelocityMPerSecond * initialHammerVelocityMPerSecond;
+    if (!std::isfinite(initialHammerKineticEnergyJ_)) {
+        hammerPositionM_ = 0.0;
+        hammerVelocityMPerSecond_ = 0.0;
+        initialHammerKineticEnergyJ_ = 0.0;
+        return SharedHammerError::NumericalFailure;
+    }
+
     dissipatedEnergyJ_ = 0.0;
     active_ = true;
     return SharedHammerError::None;
