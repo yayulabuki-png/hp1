@@ -63,6 +63,24 @@ std::optional<StulovFeltProfile> StulovFeltCalibration::forMidiNote(
         return std::nullopt;
     }
 
+    for (std::size_t index = 0U; index < anchors.size(); ++index) {
+        if (midiNote == anchors[index].midiNote) {
+            const auto& anchor = anchors[index];
+            StulovFeltProfile result{
+                midiNote,
+                anchor.forceScaleN,
+                anchor.exponent,
+                anchor.relaxationTimeSeconds,
+                anchor.hysteresisRatio,
+                anchor.stringDiameterM,
+                crownRadiusM[index]
+            };
+            return validProfile(result)
+                ? std::optional<StulovFeltProfile>{result}
+                : std::nullopt;
+        }
+    }
+
     if (midiNote <= anchors.front().midiNote) {
         const auto& anchor = anchors.front();
         StulovFeltProfile result{
