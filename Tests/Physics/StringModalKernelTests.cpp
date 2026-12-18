@@ -175,6 +175,70 @@ void testFmaKernelMatchesScalarReference() {
     checkForce(1200.0F);
 }
 
+
+void testObservationReductionKernels() {
+    using namespace physical_piano::physics::string::detail;
+    if (!cpuSupportsAvx2()) {
+        std::cout << "AVX2 unavailable on this runner; observation reduction test skipped.\n";
+        return;
+    }
+
+    constexpr std::size_t storageCount = 64U;
+    alignas(32) std::array<float, storageCount> observationShape{};
+    alignas(32) std::array<float, storageCount> displacement{};
+    alignas(32) std::array<float, storageCount> velocity{};
+    for (std::size_t index = 0U; index < storageCount; ++index) {
+        const float lane = static_cast<float>(index + 1U);
+        observationShape[index] = std::sin(lane * 0.13F);
+        displacement[index] = 1.2e-5F * std::cos(lane * 0.071F);
+        velocity[index] = 2.1e-3F * std::sin(lane * 0.097F);
+    }
+
+    for (const std::size_t count : {8U, 24U, 64U}) {
+        float expectedDisplacement = 0.0F;
+        float expectedVelocity = 0.0F;
+        for (std::size_t index = 0U; index < count; ++index) {
+            expectedDisplacement += observationShape[index] * displacement[index];
+            expectedVelocity += observationShape[index] * velocity[index];
+        }
+
+        float actualDisplacement = 0.0F;
+        float actualVelocity = 0.0F;
+        const bool reduced = reduceModalObservationsAVX2(
+            count, observationShape.data(), displacement.data(), velocity.data(),
+            actualDisplacement, actualVelocity);
+        expect(reduced, "AVX2 observation reduction accepts aligned eight-lane groups");
+        if (reduced) {
+            expect(near(actualDisplacement, expectedDisplacement),
+                   "AVX2 displacement reduction agrees with scalar reference");
+            expect(near(actualVelocity, expectedVelocity),
+                   "AVX2 velocity reduction agrees with scalar reference");
+        }
+
+        if (cpuSupportsAvx2Fma()) {
+            actualDisplacement = 0.0F;
+            actualVelocity = 0.0F;
+            const bool fmaReduced = reduceModalObservationsAVX2FMA(
+                count, observationShape.data(), displacement.data(), velocity.data(),
+                actualDisplacement, actualVelocity);
+            expect(fmaReduced, "FMA3 observation reduction accepts aligned eight-lane groups");
+            if (fmaReduced) {
+                expect(near(actualDisplacement, expectedDisplacement),
+                       "FMA3 displacement reduction agrees with scalar reference");
+                expect(near(actualVelocity, expectedVelocity),
+                       "FMA3 velocity reduction agrees with scalar reference");
+            }
+        }
+    }
+
+    float outputDisplacement = 0.0F;
+    float outputVelocity = 0.0F;
+    expect(!reduceModalObservationsAVX2(
+               7U, observationShape.data(), displacement.data(), velocity.data(),
+               outputDisplacement, outputVelocity),
+           "AVX2 observation reduction rejects a non-eight-lane tail");
+}
+
 void testAlignedStructureOfArrays() {
     using physical_piano::physics::string::StringModalModel;
     expect(alignof(StringModalModel) >= 32U,
@@ -287,6 +351,7 @@ int main() {
     testVectorKernelMatchesScalarRecurrence();
     testZeroForceKernelMatchesFreeRecurrenceWithoutForceInputs();
     testFmaKernelMatchesScalarReference();
+    testObservationReductionKernels();
     if (failures != 0) {
         std::cerr << failures << " modal-kernel test(s) failed.\n";
         return 1;
