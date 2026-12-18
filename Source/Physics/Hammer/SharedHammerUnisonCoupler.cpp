@@ -116,6 +116,19 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
     hammerMassKg_ = hammerMassKg;
     hammerCrownRadiusM_ = hammerCrownRadiusM;
     sampleRateHz_ = sampleRate;
+    timeStepSeconds_ = 1.0F / sampleRate;
+    if (!positiveFinite(timeStepSeconds_)) {
+        reset();
+        return SharedHammerError::NumericalFailure;
+    }
+    for (std::size_t index = 0U; index < stringCount_; ++index) {
+        inverseCompressionScalesM_[index] =
+            1.0F / compressionScalesM_[index];
+        if (!positiveFinite(inverseCompressionScalesM_[index])) {
+            reset();
+            return SharedHammerError::InvalidCompressionScale;
+        }
+    }
     prepared_ = true;
     active_ = false;
     energyDiagnosticsEnabled_ = enableEnergyDiagnostics;
@@ -190,10 +203,12 @@ void SharedHammerUnisonCoupler::reset() noexcept {
         felt.reset();
     }
     compressionScalesM_.fill(0.0F);
+    inverseCompressionScalesM_.fill(0.0F);
     stringCount_ = 0U;
     hammerMassKg_ = 0.0F;
     hammerCrownRadiusM_ = 0.0F;
     sampleRateHz_ = 0.0F;
+    timeStepSeconds_ = 0.0F;
     hammerPositionM_ = 0.0F;
     hammerVelocityMPerSecond_ = 0.0F;
     initialHammerKineticEnergyJ_ = 0.0F;
@@ -213,7 +228,7 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
         return {SharedHammerError::Inactive};
     }
 
-    const float timeStep = 1.0F / sampleRateHz_;
+    const float timeStep = timeStepSeconds_;
     std::array<float, maximumStringsPerCourse> compressionStart{};
     std::array<float, maximumStringsPerCourse> forceN{};
     std::array<float, maximumStringsPerCourse> contactHalfWidthsM{};
@@ -240,7 +255,7 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
         }
 
         compressionStart[index] =
-            indentation / compressionScalesM_[index];
+            indentation * inverseCompressionScalesM_[index];
         if (!nonNegativeFinite(compressionStart[index])) {
             active_ = false;
             return {SharedHammerError::NumericalFailure};
@@ -431,6 +446,7 @@ bool SharedHammerUnisonCoupler::isFinite() const noexcept {
     if (!prepared_ || !positiveFinite(hammerMassKg_) ||
         !nonNegativeFinite(hammerCrownRadiusM_) ||
         !positiveFinite(sampleRateHz_) ||
+        !positiveFinite(timeStepSeconds_) ||
         !std::isfinite(hammerPositionM_) ||
         !std::isfinite(hammerVelocityMPerSecond_) ||
         !nonNegativeFinite(dissipatedEnergyJ_) ||
@@ -441,6 +457,7 @@ bool SharedHammerUnisonCoupler::isFinite() const noexcept {
     for (std::size_t index = 0U; index < stringCount_; ++index) {
         if (strings_[index] == nullptr ||
             !positiveFinite(compressionScalesM_[index]) ||
+            !positiveFinite(inverseCompressionScalesM_[index]) ||
             !strings_[index]->isFinite() ||
             !feltModels_[index].isFinite()) {
             return false;
@@ -462,7 +479,7 @@ float SharedHammerUnisonCoupler::normalizedCompression(
 
     const float indentation =
         std::max(0.0F, hammerPositionM - stringDisplacementM);
-    return indentation / compressionScalesM_[stringIndex];
+    return indentation * inverseCompressionScalesM_[stringIndex];
 }
 
 float SharedHammerUnisonCoupler::calculateStoredMechanicalEnergyJ() const noexcept {

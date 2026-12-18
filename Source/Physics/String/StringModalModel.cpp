@@ -191,6 +191,8 @@ void StringModalModel::clearPreparedState() noexcept {
     forceProjection_.fill(0.0F);
     activeModeCount_ = 0U;
     sampleRateHz_ = 0.0F;
+    observationDisplacementM_ = 0.0F;
+    observationVelocityMPerSecond_ = 0.0F;
     modalMassKg_ = 0.0F;
     speakingLengthM_ = 0.0F;
     forcePositionM_ = 0.0F;
@@ -428,6 +430,12 @@ StringModalError StringModalModel::scaleState(float amplitudeScale) noexcept {
             return StringModalError::NumericalFailure;
         }
     }
+    observationDisplacementM_ *= amplitudeScale;
+    observationVelocityMPerSecond_ *= amplitudeScale;
+    if (!std::isfinite(observationDisplacementM_) ||
+        !std::isfinite(observationVelocityMPerSecond_)) {
+        return StringModalError::NumericalFailure;
+    }
     return StringModalError::None;
 }
 
@@ -436,6 +444,8 @@ void StringModalModel::reset() noexcept {
         displacementM_[index] = 0.0F;
         velocityMPerSecond_[index] = 0.0F;
     }
+    observationDisplacementM_ = 0.0F;
+    observationVelocityMPerSecond_ = 0.0F;
 }
 
 StringModalSample StringModalModel::processSample(
@@ -535,6 +545,8 @@ StringModalSample StringModalModel::processSample(
         return {StringModalError::NumericalFailure};
     }
 
+    observationDisplacementM_ = result.displacementM;
+    observationVelocityMPerSecond_ = result.velocityMPerSecond;
     return result;
 }
 
@@ -580,21 +592,11 @@ float StringModalModel::getStoredEnergyJ() const noexcept {
 }
 
 float StringModalModel::getObservationDisplacementM() const noexcept {
-    float displacement = 0.0F;
-    for (std::size_t index = 0U; index < activeModeCount_; ++index) {
-        displacement +=
-            observationShape_[index] * displacementM_[index];
-    }
-    return displacement;
+    return observationDisplacementM_;
 }
 
 float StringModalModel::getObservationVelocityMPerSecond() const noexcept {
-    float velocity = 0.0F;
-    for (std::size_t index = 0U; index < activeModeCount_; ++index) {
-        velocity +=
-            observationShape_[index] * velocityMPerSecond_[index];
-    }
-    return velocity;
+    return observationVelocityMPerSecond_;
 }
 
 bool StringModalModel::isPrepared() const noexcept {
@@ -606,6 +608,8 @@ bool StringModalModel::isFinite() const noexcept {
         !positiveFinite(modalMassKg_) ||
         !positiveFinite(speakingLengthM_) ||
         !positiveFinite(forcePositionM_) ||
+        !std::isfinite(observationDisplacementM_) ||
+        !std::isfinite(observationVelocityMPerSecond_) ||
         activeModeCount_ == 0U ||
         activeModeCount_ > maximumModeCount) {
         return false;

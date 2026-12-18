@@ -281,6 +281,60 @@ void testAll88KeyReferenceProfileCanBePrepared() {
     }
 }
 
+void testObservationCacheTracksModalState() {
+    using physical_piano::physics::string::StringModalError;
+    using physical_piano::physics::string::StringModalModel;
+
+    auto parameters = makeA0();
+    StringModalModel model;
+    expect(model.prepare(parameters, makeConfiguration(48000.0)) ==
+               StringModalError::None,
+           "observation cache test model prepares");
+    if (!model.isPrepared()) {
+        return;
+    }
+
+    expectNear(model.getObservationDisplacementM(), 0.0, 1.0e-8,
+               "newly prepared observation displacement cache starts at zero");
+    expectNear(model.getObservationVelocityMPerSecond(), 0.0, 1.0e-8,
+               "newly prepared observation velocity cache starts at zero");
+
+    float lastDisplacement = 0.0F;
+    float lastVelocity = 0.0F;
+    for (int sampleIndex = 0; sampleIndex < 32; ++sampleIndex) {
+        const auto sample = model.processSample(0.25F, 0.0F, false, false);
+        expect(static_cast<bool>(sample),
+               "modal sample advances while refreshing observation caches");
+        if (!sample) {
+            break;
+        }
+        expectNear(model.getObservationDisplacementM(), sample.displacementM,
+                   1.0e-7,
+                   "cached observation displacement equals the returned sample");
+        expectNear(model.getObservationVelocityMPerSecond(), sample.velocityMPerSecond,
+                   1.0e-7,
+                   "cached observation velocity equals the returned sample");
+        lastDisplacement = sample.displacementM;
+        lastVelocity = sample.velocityMPerSecond;
+    }
+
+    expect(model.scaleState(0.5F) == StringModalError::None,
+           "modal state scaling succeeds");
+    expectNear(model.getObservationDisplacementM(),
+               static_cast<double>(lastDisplacement * 0.5F),
+               1.0e-7,
+               "cached displacement scales with the modal state");
+    expectNear(model.getObservationVelocityMPerSecond(),
+               static_cast<double>(lastVelocity * 0.5F),
+               1.0e-7,
+               "cached velocity scales with the modal state");
+    model.reset();
+    expectNear(model.getObservationDisplacementM(), 0.0, 1.0e-8,
+               "reset clears cached observation displacement");
+    expectNear(model.getObservationVelocityMPerSecond(), 0.0, 1.0e-8,
+               "reset clears cached observation velocity");
+}
+
 void testFiniteWidthModalProjectionAndEndClipping() {
     using physical_piano::calibration::PianoScale;
     using physical_piano::physics::string::StringModalError;
@@ -578,6 +632,7 @@ int main() {
     testExcitationAndFreeDecayEnergy();
     testCriticalAndOverdampedTransitions();
     testAll88KeyReferenceProfileCanBePrepared();
+    testObservationCacheTracksModalState();
     testFiniteWidthModalProjectionAndEndClipping();
     testBensaLossPriorAppliesOnlyToPlainStrings();
     testModalStateScalingForDamperSurrogate();

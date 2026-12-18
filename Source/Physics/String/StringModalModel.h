@@ -142,6 +142,8 @@ private:
 
     std::size_t activeModeCount_{};
     float sampleRateHz_{};
+    float observationDisplacementM_{};
+    float observationVelocityMPerSecond_{};
     float modalMassKg_{};
     float speakingLengthM_{};
     float forcePositionM_{};

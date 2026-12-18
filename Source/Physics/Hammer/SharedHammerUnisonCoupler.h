@@ -96,10 +96,12 @@ private:
                maximumStringsPerCourse> strings_{};
     std::array<StulovFeltModel, maximumStringsPerCourse> feltModels_{};
     std::array<float, maximumStringsPerCourse> compressionScalesM_{};
+    std::array<float, maximumStringsPerCourse> inverseCompressionScalesM_{};
     std::size_t stringCount_{};
     float hammerMassKg_{};
     float hammerCrownRadiusM_{};
     float sampleRateHz_{};
+    float timeStepSeconds_{};
     float hammerPositionM_{};
     float hammerVelocityMPerSecond_{};
     float initialHammerKineticEnergyJ_{};
