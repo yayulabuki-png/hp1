@@ -35,6 +35,108 @@ makeFeltConfiguration() {
     return {6000.0, 3.12, 0.003, 0.25};
 }
 
+void testHammerCrownGeometryAndKeyInterpolation() {
+    using physical_piano::physics::hammer::HammerCrownError;
+    using physical_piano::physics::hammer::HammerCrownModel;
+
+    double radius{};
+    expect(HammerCrownModel::radiusForMidiNote(21, radius) ==
+               HammerCrownError::None,
+           "A0 crown radius lookup succeeds");
+    expectNear(radius, 0.017, 0.0, "A0 crown radius is 17 mm");
+    expect(HammerCrownModel::radiusForMidiNote(57, radius) ==
+               HammerCrownError::None,
+           "A3 crown radius lookup succeeds");
+    expectNear(radius, 0.011, 0.0, "A3 crown radius is 11 mm");
+    expect(HammerCrownModel::radiusForMidiNote(93, radius) ==
+               HammerCrownError::None,
+           "A6 crown radius lookup succeeds");
+    expectNear(radius, 0.005, 0.0, "A6 crown radius is 5 mm");
+
+    expect(HammerCrownModel::radiusForMidiNote(75, radius) ==
+               HammerCrownError::None,
+           "intermediate crown radius lookup succeeds");
+    expectNear(radius, std::sqrt(0.011 * 0.005), 1.0e-15,
+               "crown radius uses logarithmic interpolation");
+
+    expect(HammerCrownModel::radiusForMidiNote(-1, radius) ==
+               HammerCrownError::InvalidMidiNote,
+           "negative MIDI key is rejected");
+
+    double width{};
+    expect(HammerCrownModel::contactHalfWidth(0.017, 0.0, width) ==
+               HammerCrownError::None,
+           "zero indentation geometry is valid");
+    expectNear(width, 0.0, 0.0, "zero indentation has zero contact width");
+    expect(HammerCrownModel::contactHalfWidth(0.017, 0.005, width) ==
+               HammerCrownError::None,
+           "positive indentation geometry is valid");
+    expectNear(width, std::sqrt(0.005 * (2.0 * 0.017 - 0.005)),
+               1.0e-15, "circular crown contact width matches its equation");
+    expect(HammerCrownModel::contactHalfWidth(0.017, 0.03, width) ==
+               HammerCrownError::None,
+           "indentation above crown radius is clamped");
+    expectNear(width, 0.017, 1.0e-15,
+               "clamped half-width does not exceed crown radius");
+    expect(HammerCrownModel::contactHalfWidth(0.017, -0.001, width) ==
+               HammerCrownError::InvalidIndentation,
+           "negative indentation is rejected");
+}
+
+void testStulovFeltLiteratureCalibrationAnchors() {
+    using physical_piano::physics::hammer::StulovFeltCalibration;
+
+    const auto a0 = StulovFeltCalibration::forMidiNote(21);
+    const auto a3 = StulovFeltCalibration::forMidiNote(57);
+    const auto a6 = StulovFeltCalibration::forMidiNote(93);
+    expect(a0.has_value() && a3.has_value() && a6.has_value(),
+           "Stulov A0/A3/A6 anchors are available");
+    if (!a0 || !a3 || !a6) {
+        return;
+    }
+
+    expectNear(a0->forceScaleN, 200600.0, 0.0, "A0 F0 matches Table II");
+    expectNear(a0->compressionExponent, 2.95, 0.0, "A0 p matches Table II");
+    expectNear(a0->relaxationTimeSeconds, 11.5e-6, 0.0,
+               "A0 tau0 matches Table II");
+    expectNear(a0->hysteresisRatio, 0.947, 0.0, "A0 epsilon matches Table II");
+    expectNear(a0->stringDiameterM, 0.0049, 0.0, "A0 d matches Table I");
+    expectNear(a0->hammerCrownRadiusM, 0.017, 0.0, "A0 crown radius matches");
+
+    expectNear(a3->forceScaleN, 9430.0, 0.0, "A3 F0 matches Table II");
+    expectNear(a3->compressionExponent, 3.40, 0.0, "A3 p matches Table II");
+    expectNear(a3->relaxationTimeSeconds, 5.5e-6, 0.0,
+               "A3 tau0 matches Table II");
+    expectNear(a3->hysteresisRatio, 0.968, 0.0, "A3 epsilon matches Table II");
+    expectNear(a3->stringDiameterM, 0.001075, 0.0, "A3 d matches Table I");
+    expectNear(a3->hammerCrownRadiusM, 0.011, 0.0, "A3 crown radius matches");
+
+    expectNear(a6->forceScaleN, 9310.0, 0.0, "A6 F0 matches Table II");
+    expectNear(a6->compressionExponent, 3.12, 0.0, "A6 p matches Table II");
+    expectNear(a6->relaxationTimeSeconds, 2.1e-6, 0.0,
+               "A6 tau0 matches Table II");
+    expectNear(a6->hysteresisRatio, 0.985, 0.0, "A6 epsilon matches Table II");
+    expectNear(a6->stringDiameterM, 0.000875, 0.0, "A6 d matches Table I");
+    expectNear(a6->hammerCrownRadiusM, 0.005, 0.0, "A6 crown radius matches");
+
+    const auto middle = StulovFeltCalibration::forMidiNote(60);
+    expect(middle.has_value(), "C4 Stulov values are interpolated");
+    if (middle) {
+        expect(middle->forceScaleN > 9310.0 && middle->forceScaleN < 9430.0,
+               "C4 F0 lies between A3 and A6 literature anchors");
+        expect(middle->compressionExponent > 3.12 &&
+                   middle->compressionExponent < 3.40,
+               "C4 exponent lies between A3 and A6 anchors");
+        expect(middle->stringDiameterM > 0.000875 &&
+                   middle->stringDiameterM < 0.001075,
+               "C4 diameter lies between A3 and A6 anchors");
+    }
+    expect(!StulovFeltCalibration::forMidiNote(-1).has_value(),
+           "negative MIDI note has no Stulov profile");
+    expect(!StulovFeltCalibration::forMidiNote(128).has_value(),
+           "MIDI note above 127 has no Stulov profile");
+}
+
 void testStulovConstantCompressionMemoryRelaxation() {
     using physical_piano::physics::hammer::StulovFeltModel;
 
@@ -208,7 +310,8 @@ struct ThreeStringFixture final {
 
     ThreeStringFixture fixture;
     const auto* c4 = PianoScale::findEstoniaByMidiNote(60);
-    const auto profile = StulovFeltCalibration::forMidiNote(60);
+    const auto profile =
+        physical_piano::physics::hammer::StulovFeltCalibration::forMidiNote(60);
     if (c4 == nullptr || c4->stringsPerNote != 3U || !profile.has_value()) {
         return fixture;
     }
