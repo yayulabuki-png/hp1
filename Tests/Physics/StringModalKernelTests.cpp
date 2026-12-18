@@ -26,6 +26,66 @@ void expect(bool condition, const char* message) {
            std::abs(actual - expected) <= tolerance;
 }
 
+void testZeroForceKernelMatchesFreeRecurrenceWithoutForceInputs() {
+    using namespace physical_piano::physics::string::detail;
+    constexpr std::size_t count = 64U;
+    alignas(32) std::array<float, count> displacement{};
+    alignas(32) std::array<float, count> velocity{};
+    alignas(32) std::array<float, count> omegaSquared{};
+    alignas(32) std::array<float, count> damping{};
+    alignas(32) std::array<float, count> cosine{};
+    alignas(32) std::array<float, count> sineOverFrequency{};
+    std::array<float, count> expectedDisplacement{};
+    std::array<float, count> expectedVelocity{};
+
+    for (std::size_t index = 0U; index < count; ++index) {
+        const float lane = static_cast<float>(index + 1U);
+        displacement[index] = 1.0e-5F * std::sin(lane * 0.19F);
+        velocity[index] = 1.5e-3F * std::cos(lane * 0.13F);
+        omegaSquared[index] = 8.0e4F + lane * 2.9e4F;
+        damping[index] = 0.8F + lane * 0.17F;
+        cosine[index] = 0.93F - lane * 1.0e-4F;
+        sineOverFrequency[index] = 1.2e-5F + lane * 1.0e-8F;
+
+        const float oldDisplacement = displacement[index];
+        const float oldVelocity = velocity[index];
+        const float slope =
+            oldVelocity + damping[index] * oldDisplacement;
+        expectedDisplacement[index] =
+            cosine[index] * oldDisplacement +
+            sineOverFrequency[index] * slope;
+        expectedVelocity[index] =
+            cosine[index] * oldVelocity -
+            sineOverFrequency[index] *
+                (damping[index] * oldVelocity +
+                 omegaSquared[index] * oldDisplacement);
+    }
+
+    if (!cpuSupportsAvx2()) {
+        std::cout << "AVX2 unavailable on this runner; zero-force kernel test skipped.\n";
+        return;
+    }
+
+    const bool advanced = advanceModesAVX2(
+        count, 0.0F,
+        displacement.data(), velocity.data(),
+        omegaSquared.data(), nullptr,
+        damping.data(), cosine.data(), sineOverFrequency.data(),
+        nullptr);
+    expect(advanced,
+           "zero-force AVX2 kernel accepts null force-only coefficient arrays");
+    if (!advanced) {
+        return;
+    }
+
+    for (std::size_t index = 0U; index < count; ++index) {
+        expect(near(displacement[index], expectedDisplacement[index]),
+               "zero-force AVX2 displacement matches exact free recurrence");
+        expect(near(velocity[index], expectedVelocity[index]),
+               "zero-force AVX2 velocity matches exact free recurrence");
+    }
+}
+
 void testAlignedStructureOfArrays() {
     using physical_piano::physics::string::StringModalModel;
     expect(alignof(StringModalModel) >= 32U,
@@ -136,6 +196,7 @@ void testVectorKernelMatchesScalarRecurrence() {
 int main() {
     testAlignedStructureOfArrays();
     testVectorKernelMatchesScalarRecurrence();
+    testZeroForceKernelMatchesFreeRecurrenceWithoutForceInputs();
     if (failures != 0) {
         std::cerr << failures << " modal-kernel test(s) failed.\n";
         return 1;

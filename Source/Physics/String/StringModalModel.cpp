@@ -470,17 +470,21 @@ StringModalSample StringModalModel::processSample(
         return {StringModalError::InvalidContactWidth};
     }
 
-    ContactGeometry contactGeometry{};
-    if (!calculateContactGeometry(contactHalfWidthM, contactGeometry)) {
-        reset();
-        return {StringModalError::NumericalFailure};
-    }
-
-    for (std::size_t index = 0U; index < activeModeCount_; ++index) {
-        if (!calculateModalForceProjection(
-                index, contactGeometry, forceProjection_[index])) {
+    const bool needsForceProjection =
+        appliedForceN != 0.0F || includeForcePointVelocity;
+    if (needsForceProjection) {
+        ContactGeometry contactGeometry{};
+        if (!calculateContactGeometry(contactHalfWidthM, contactGeometry)) {
             reset();
             return {StringModalError::NumericalFailure};
+        }
+
+        for (std::size_t index = 0U; index < activeModeCount_; ++index) {
+            if (!calculateModalForceProjection(
+                    index, contactGeometry, forceProjection_[index])) {
+                reset();
+                return {StringModalError::NumericalFailure};
+            }
         }
     }
 
@@ -507,7 +511,9 @@ StringModalSample StringModalModel::processSample(
     for (std::size_t index = firstScalarMode;
          index < activeModeCount_;
          ++index) {
-        const float modalForce = appliedForceN * forceProjection_[index];
+        const float modalForce = appliedForceN == 0.0F
+            ? 0.0F
+            : appliedForceN * forceProjection_[index];
         if (!std::isfinite(modalForce) ||
             !advanceModeExactly(index, modalForce)) {
             reset();

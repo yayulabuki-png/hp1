@@ -100,6 +100,51 @@ void testAllSupportedSampleRates() {
     }
 }
 
+void testProjectionFreeZeroForcePathPreservesDynamics() {
+    using physical_piano::physics::string::StringModalError;
+    using physical_piano::physics::string::StringModalModel;
+
+    const auto parameters = makeA0();
+    StringModalModel freePath;
+    StringModalModel referencePath;
+    const auto configuration = makeConfiguration(48000.0);
+    expect(freePath.prepare(parameters, configuration) == StringModalError::None,
+           "free-ringing modal model prepares");
+    expect(referencePath.prepare(parameters, configuration) == StringModalError::None,
+           "reference modal model prepares");
+    if (!freePath.isPrepared() || !referencePath.isPrepared()) {
+        return;
+    }
+
+    constexpr float strikeForce = 950.0F;
+    constexpr float contactWidth = 0.0015F;
+    const auto actualStrike =
+        freePath.processSample(strikeForce, contactWidth, false, false);
+    const auto referenceStrike =
+        referencePath.processSample(strikeForce, contactWidth, false, false);
+    expect(static_cast<bool>(actualStrike) && static_cast<bool>(referenceStrike),
+           "both modal models receive the same finite-width strike");
+    if (!actualStrike || !referenceStrike) {
+        return;
+    }
+
+    for (int step = 0; step < 64; ++step) {
+        const auto actual = freePath.processSample(
+            0.0F, contactWidth, false, false);
+        const auto expected = referencePath.processSample(
+            0.0F, contactWidth, false, true);
+        expect(static_cast<bool>(actual) && static_cast<bool>(expected),
+               "free-ringing and projection-reference samples remain valid");
+        if (!actual || !expected) {
+            return;
+        }
+        expectNear(actual.displacementM, expected.displacementM, 1.0e-7,
+                   "free-ringing path preserves observation displacement");
+        expectNear(actual.velocityMPerSecond, expected.velocityMPerSecond, 1.0e-7,
+                   "free-ringing path preserves observation velocity");
+    }
+}
+
 void testModeFrequencyMatchesStiffStringEquation() {
     using physical_piano::physics::string::InharmonicityModel;
     using physical_piano::physics::string::StringModalModel;
@@ -628,6 +673,7 @@ void testInvalidConfigurationAndForceAreRejected() {
 
 int main() {
     testAllSupportedSampleRates();
+    testProjectionFreeZeroForcePathPreservesDynamics();
     testModeFrequencyMatchesStiffStringEquation();
     testExcitationAndFreeDecayEnergy();
     testCriticalAndOverdampedTransitions();
