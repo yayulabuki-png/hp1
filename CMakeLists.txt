@@ -52,7 +52,7 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND
        CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|amd64|x86_64|X86|x86")
     set_source_files_properties(
         Source/Physics/String/StringModalKernelsAVX2.cpp
-        PROPERTIES COMPILE_OPTIONS "-mavx2"
+        PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma"
     )
 endif()
 

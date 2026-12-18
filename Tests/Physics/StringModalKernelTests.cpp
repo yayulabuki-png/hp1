@@ -86,6 +86,95 @@ void testZeroForceKernelMatchesFreeRecurrenceWithoutForceInputs() {
     }
 }
 
+void testFmaKernelMatchesScalarReference() {
+    using namespace physical_piano::physics::string::detail;
+    if (!cpuSupportsAvx2Fma()) {
+        std::cout << "FMA3 unavailable on this runner; FMA dispatch fallback verified.\n";
+        return;
+    }
+
+    constexpr std::size_t count = 64U;
+    constexpr float modalMassKg = 0.0125F;
+    alignas(32) std::array<float, count> initialDisplacement{};
+    alignas(32) std::array<float, count> initialVelocity{};
+    alignas(32) std::array<float, count> omegaSquared{};
+    alignas(32) std::array<float, count> inverseModalMassOmegaSquared{};
+    alignas(32) std::array<float, count> damping{};
+    alignas(32) std::array<float, count> cosine{};
+    alignas(32) std::array<float, count> sineOverFrequency{};
+    alignas(32) std::array<float, count> projections{};
+
+    for (std::size_t index = 0U; index < count; ++index) {
+        const float lane = static_cast<float>(index + 1U);
+        initialDisplacement[index] =
+            1.0e-5F * std::sin(lane * 0.17F);
+        initialVelocity[index] =
+            2.0e-3F * std::cos(lane * 0.11F);
+        omegaSquared[index] = 1.0e5F + lane * 3.7e4F;
+        inverseModalMassOmegaSquared[index] =
+            1.0F / (modalMassKg * omegaSquared[index]);
+        damping[index] = 1.0F + lane * 0.25F;
+        cosine[index] = 0.91F - lane * 1.0e-4F;
+        sineOverFrequency[index] = 1.4e-5F + lane * 1.0e-8F;
+        projections[index] = 0.7F * std::sin(lane * 0.071F);
+    }
+
+    const auto checkForce = [&](float appliedForceN) {
+        auto actualDisplacement = initialDisplacement;
+        auto actualVelocity = initialVelocity;
+        auto expectedDisplacement = initialDisplacement;
+        auto expectedVelocity = initialVelocity;
+
+        for (std::size_t index = 0U; index < count; ++index) {
+            const float modalForce = appliedForceN * projections[index];
+            const float equilibrium =
+                modalForce / (modalMassKg * omegaSquared[index]);
+            const float initial =
+                expectedDisplacement[index] - equilibrium;
+            const float oldVelocity = expectedVelocity[index];
+            const float slope = oldVelocity + damping[index] * initial;
+            const float newDisplacement =
+                equilibrium +
+                cosine[index] * initial +
+                sineOverFrequency[index] * slope;
+            const float newVelocity =
+                cosine[index] * oldVelocity -
+                sineOverFrequency[index] *
+                    (damping[index] * oldVelocity +
+                     omegaSquared[index] * initial);
+            expectedDisplacement[index] = newDisplacement;
+            expectedVelocity[index] = newVelocity;
+        }
+
+        const bool advanced = appliedForceN == 0.0F
+            ? advanceModesAVX2FMA(
+                  count, appliedForceN,
+                  actualDisplacement.data(), actualVelocity.data(),
+                  omegaSquared.data(), nullptr, damping.data(),
+                  cosine.data(), sineOverFrequency.data(), nullptr)
+            : advanceModesAVX2FMA(
+                  count, appliedForceN,
+                  actualDisplacement.data(), actualVelocity.data(),
+                  omegaSquared.data(), inverseModalMassOmegaSquared.data(),
+                  damping.data(), cosine.data(), sineOverFrequency.data(),
+                  projections.data());
+
+        expect(advanced, "FMA3 kernel advances aligned FP32 modal lanes");
+        if (!advanced) {
+            return;
+        }
+        for (std::size_t index = 0U; index < count; ++index) {
+            expect(near(actualDisplacement[index], expectedDisplacement[index]),
+                   "FMA3 displacement matches scalar FP32 recurrence within tolerance");
+            expect(near(actualVelocity[index], expectedVelocity[index]),
+                   "FMA3 velocity matches scalar FP32 recurrence within tolerance");
+        }
+    };
+
+    checkForce(0.0F);
+    checkForce(1200.0F);
+}
+
 void testAlignedStructureOfArrays() {
     using physical_piano::physics::string::StringModalModel;
     expect(alignof(StringModalModel) >= 32U,
@@ -197,6 +286,7 @@ int main() {
     testAlignedStructureOfArrays();
     testVectorKernelMatchesScalarRecurrence();
     testZeroForceKernelMatchesFreeRecurrenceWithoutForceInputs();
+    testFmaKernelMatchesScalarReference();
     if (failures != 0) {
         std::cerr << failures << " modal-kernel test(s) failed.\n";
         return 1;

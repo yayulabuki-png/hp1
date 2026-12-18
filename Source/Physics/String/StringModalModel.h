@@ -98,6 +98,7 @@ public:
     [[nodiscard]] bool isPrepared() const noexcept;
     [[nodiscard]] bool isFinite() const noexcept;
     [[nodiscard]] bool usesAvx2Kernel() const noexcept;
+    [[nodiscard]] bool usesFmaKernel() const noexcept;
 
 private:
     struct ContactGeometry final {
@@ -148,9 +149,11 @@ private:
     float speakingLengthM_{};
     float forcePositionM_{};
     bool avx2Enabled_{};
+    bool fmaEnabled_{};
     bool prepared_{};
 };
 
 static_assert(alignof(StringModalModel) >= 32U);
+// FMA runtime dispatch is stored per prepared modal model.
 
 } // namespace physical_piano::physics::string

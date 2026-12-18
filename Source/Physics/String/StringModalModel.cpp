@@ -50,6 +50,28 @@ bool cpuSupportsAvx2() noexcept {
     return supported;
 }
 
+
+bool cpuSupportsAvx2Fma() noexcept {
+    static const bool supported = []() noexcept {
+        if (!cpuSupportsAvx2()) {
+            return false;
+        }
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+        int registers[4]{};
+        __cpuid(registers, 1);
+        constexpr int fmaBit = 1 << 12;
+        return (registers[2] & fmaBit) != 0;
+#elif (defined(__GNUC__) || defined(__clang__)) && \
+      (defined(__x86_64__) || defined(__i386__))
+        __builtin_cpu_init();
+        return __builtin_cpu_supports("fma");
+#else
+        return false;
+#endif
+    }();
+    return supported;
+}
+
 } // namespace detail
 
 namespace {
@@ -197,6 +219,7 @@ void StringModalModel::clearPreparedState() noexcept {
     speakingLengthM_ = 0.0F;
     forcePositionM_ = 0.0F;
     avx2Enabled_ = false;
+    fmaEnabled_ = false;
     prepared_ = false;
 }
 
@@ -411,6 +434,7 @@ StringModalError StringModalModel::prepare(
     forcePositionM_ =
         static_cast<float>(configuration.forcePositionRatio) * speakingLengthM_;
     avx2Enabled_ = detail::cpuSupportsAvx2();
+    fmaEnabled_ = avx2Enabled_ && detail::cpuSupportsAvx2Fma();
     prepared_ = true;
     return StringModalError::None;
 }
@@ -491,17 +515,22 @@ StringModalSample StringModalModel::processSample(
     std::size_t firstScalarMode = 0U;
     const std::size_t vectorModeCount = activeModeCount_ & ~std::size_t{7U};
     if (avx2Enabled_ && vectorModeCount >= 8U) {
-        if (!detail::advanceModesAVX2(
-                vectorModeCount,
-                appliedForceN,
-                displacementM_.data(),
-                velocityMPerSecond_.data(),
-                angularFrequencySquared_.data(),
-                inverseModalMassOmegaSquared_.data(),
-                dampingPerSecond_.data(),
-                transitionCosine_.data(),
-                transitionSineOverFrequency_.data(),
-                forceProjection_.data())) {
+        const bool advanced = fmaEnabled_
+            ? detail::advanceModesAVX2FMA(
+                  vectorModeCount, appliedForceN,
+                  displacementM_.data(), velocityMPerSecond_.data(),
+                  angularFrequencySquared_.data(),
+                  inverseModalMassOmegaSquared_.data(),
+                  dampingPerSecond_.data(), transitionCosine_.data(),
+                  transitionSineOverFrequency_.data(), forceProjection_.data())
+            : detail::advanceModesAVX2(
+                  vectorModeCount, appliedForceN,
+                  displacementM_.data(), velocityMPerSecond_.data(),
+                  angularFrequencySquared_.data(),
+                  inverseModalMassOmegaSquared_.data(),
+                  dampingPerSecond_.data(), transitionCosine_.data(),
+                  transitionSineOverFrequency_.data(), forceProjection_.data());
+        if (!advanced) {
             reset();
             return {StringModalError::NumericalFailure};
         }
@@ -642,6 +671,10 @@ bool StringModalModel::isFinite() const noexcept {
 
 bool StringModalModel::usesAvx2Kernel() const noexcept {
     return avx2Enabled_;
+}
+
+bool StringModalModel::usesFmaKernel() const noexcept {
+    return fmaEnabled_;
 }
 
 bool StringModalModel::calculateContactGeometry(
