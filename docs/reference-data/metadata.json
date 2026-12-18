@@ -1,0 +1,39 @@
+{
+  "dataset_package": "Physical Piano 88-key reference data",
+  "schema_version": "1.0.0",
+  "encoding": "UTF-8",
+  "decimal_separator": ".",
+  "key_mapping": {
+    "convention": "standard MIDI note naming",
+    "first_key": { "key_index": 1, "note": "A0", "midi_note": 21 },
+    "last_key": { "key_index": 88, "note": "C8", "midi_note": 108 },
+    "note_name_and_midi_fields": "Added during transcription; the Estonia source table itself is indexed 1..88."
+  },
+  "sources": {
+    "estonia_parlour": {
+      "citation": "J. Engelbrecht, A. Mägi, A. Stulov, Grand Piano Manufacturing in Estonia: The Problem of Piano Scaling, Proceedings of the Estonian Academy of Sciences, Engineering 5(2), 1999, Table 1, printed pages 12-13.",
+      "doi": "10.3176/eng.1999.2.06",
+      "url": "https://homes.ioc.ee/stulov/Engart.pdf",
+      "scope": "88-note scale for the medium-sized Estonia Parlour piano.",
+      "transcription_method": "Transcribed from the visual table on PDF printed pages 12 and 13, then cross-checked against the extracted text version.",
+      "missing_values": "Blank winding-diameter cells are retained as empty CSV fields and std::nullopt in C++; they are not zero or imputed.",
+      "limitations": [
+        "This is one specific piano scale, not a universal 88-key piano specification.",
+        "The paper contains scale-design calculations and measured/engineering context; do not label every table cell as an independent direct physical measurement.",
+        "The table does not provide a complete per-string Young's modulus or effective bending-rigidity table.",
+        "For wound strings, d1/d2/d3 and linear density do not by themselves justify treating the composite wound string as a homogeneous solid rod."
+      ]
+    },
+    "willey_average_inharmonicity": {
+      "attribution": "Anthony Willey's 88 Average Inharmonicity Constants from A0 to C8; posted by Roshan Kakiya on the Piano Technicians Guild Pianotech forum, 2020-07-12.",
+      "url": "https://my.ptg.org/communities/community-home/digestviewer/viewthread?CommunityKey=6265a40b-9fd2-4152-a628-bd7c7d770cbf&GroupId=43&MessageKey=6de86f98-a71b-437d-90f9-9f5c99bcb9a4&tab=digestviewer",
+      "scope": "88 average inharmonicity constants from A0 to C8.",
+      "field": "inharmonicity_B_average_reference",
+      "limitations": [
+        "These are average/idealized values derived from multiple pianos, not measured B values for the Estonia Parlour piano.",
+        "The Willey values and Estonia Parlour scale are separate source profiles and must not be treated as measurements from the same physical instrument.",
+        "The source post did not identify an explicit redistribution license."
+      ]
+    }
+  }
+}
