@@ -28,7 +28,6 @@ jobs:
         run: |
           cmake --version
           git --version
-          cl 2>&1 | Select-Object -First 4
 
       - name: Configure CMake and fetch JUCE
         shell: pwsh
