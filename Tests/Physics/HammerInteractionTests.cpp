@@ -189,6 +189,12 @@ struct ThreeStringFixture final {
     std::array<physical_piano::physics::string::StringModalModel*, 3U> pointers{};
     std::array<physical_piano::physics::hammer::StulovFeltConfiguration, 3U> felt{};
     bool valid{};
+
+    void rebindPointers() noexcept {
+        for (std::size_t index = 0U; index < models.size(); ++index) {
+            pointers[index] = &models[index];
+        }
+    }
 };
 
 [[nodiscard]] ThreeStringFixture makeThreeStringFixture() {
@@ -239,6 +245,7 @@ void testOneHammerCouplesThreeIndependentStrings() {
     using physical_piano::physics::hammer::SharedHammerUnisonCoupler;
 
     auto fixture = makeThreeStringFixture();
+    fixture.rebindPointers();
     expect(fixture.valid, "C4 three-string modal fixture prepares");
     if (!fixture.valid) {
         return;
@@ -261,7 +268,7 @@ void testOneHammerCouplesThreeIndependentStrings() {
     bool observedThreeWayForce = false;
     physical_piano::physics::hammer::SharedHammerSample sample;
 
-    for (int index = 0; index < 1200; ++index) {
+    for (int index = 0; index < 1200 && coupler.isActive(); ++index) {
         sample = coupler.processSample();
         if (!sample) {
             std::cerr << "Hammer sample failure at step " << index
@@ -269,7 +276,7 @@ void testOneHammerCouplesThreeIndependentStrings() {
                       << ", hammerPosition=" << coupler.getHammerPositionM()
                       << ", hammerVelocity=" << coupler.getHammerVelocityMPerSecond()
                       << ", couplerFinite=" << (coupler.isFinite() ? "true" : "false")
-                      << '\\n';
+                      << '\n';
             expect(false,
                    "shared hammer/string sample advances without numerical failure");
             break;
@@ -321,6 +328,7 @@ void testSharedHammerRejectsInvalidConfiguration() {
     using physical_piano::physics::hammer::SharedHammerUnisonCoupler;
 
     auto fixture = makeThreeStringFixture();
+    fixture.rebindPointers();
     expect(fixture.valid, "fixture prepares for invalid coupler tests");
     if (!fixture.valid) {
         return;
