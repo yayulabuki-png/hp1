@@ -23,7 +23,7 @@ z_1 = a*z_0 + (1-a)*g_0
       + [1 - (tau_0/h)*(1-a)]*(g_1-g_0)
 ```
 
-The small-(h/\tau_0) ramp coefficient uses a double-precision series expansion to avoid cancellation. The sample update itself is allocation-free.
+The small-(h/\tau_0) ramp coefficient uses an FP32 series expansion to avoid cancellation after configuration parameters are converted from their source precision during `prepare()`. Felt memory, contact force, and the per-sample update use FP32. The sample update itself is allocation-free.
 
 The implementation evaluates the candidate free energy and nonnegative Stulov dissipation rate:
 

@@ -3,17 +3,28 @@
 ## Current render path
 
 The JUCE processor consumes MIDI note-on, note-off, and sustain-pedal
-(CC64) events at their sample offsets. A selectable 64/128/256/384-slot voice
-pool manages repeated notes, sustain, release, and oldest-voice stealing.
-The default is 64 slots. The 88-key template bank and maximum 384-slot voice
-pool are allocated together once by prepare(); selecting a capacity changes
-only the active slot range at a block boundary. Reducing the capacity retires
+(CC64) events at their sample offsets. A selectable 64/128-slot voice pool
+manages repeated notes, sustain, release, and oldest-voice stealing. The
+default is 64 slots. The 88-key template bank and maximum 128-slot voice pool
+are allocated together once by prepare(); selecting a capacity changes only
+the active slot range at a block boundary. Reducing the capacity retires
 voices outside the new range immediately. The callback performs no dynamic
 allocation and does not build modal lookup tables.
 
-All 88 note templates use the bundled reference profiles. Per-course strings
-remain independent, and each key's shared hammer drives its one-, two-, or
-three-string course through the existing felt and finite-width contact models.
+All 88 note templates use the bundled reference profiles. The real-time
+modal, felt/hammer, and voice state is FP32; source reference and calibration
+records are converted during preparation. Per-course strings remain
+independent, and each key's shared hammer drives its one-, two-, or three-string
+course through the existing felt and finite-width contact models.
+
+The engine supports 44.1 kHz, 48 kHz, and 96 kHz. For VST3 the host selects
+the sample rate; for Standalone the audio device selects it. Unsupported rates
+are rejected during engine preparation.
+
+The output-resolution parameter applies 16-bit or 24-bit PCM-step quantization
+to the samples sent to the host/device buffer. This is signal quantization,
+not a file writer: the DAW or recorder still chooses the actual PCM file/container
+format.
 
 ## Loss and damper boundaries
 
@@ -42,6 +53,6 @@ No target-piano timbre calibration is claimed.
 ## Regression coverage
 
 Windows CI checks 88-key template preparation, MIDI attack and release,
-sustain-pedal behavior, repeated notes, all four selectable polyphony limits,
+sustain-pedal behavior, repeated notes, both selectable polyphony limits (64 and 128),
 voice stealing, finite state, and nonzero rendered samples. Numerical tests do
 not replace listening tests or target-piano measurements.
