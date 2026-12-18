@@ -24,6 +24,7 @@ add_library(PhysicalPianoCore STATIC
     Source/Physics/String/InharmonicityModel.cpp
     Source/Physics/String/PianoStringLoss.cpp
     Source/Physics/String/StringModalModel.cpp
+    Source/Physics/String/StringModalKernelsAVX2.cpp
     Source/Physics/Hammer/HammerCrownModel.cpp
     Source/Physics/Hammer/StulovFeltCalibration.cpp
     Source/Physics/Hammer/StulovFeltModel.cpp
@@ -39,6 +40,20 @@ target_compile_features(PhysicalPianoCore PUBLIC cxx_std_20)
 
 if(MSVC)
     target_compile_options(PhysicalPianoCore PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|amd64|x86_64|X86|x86")
+        # Isolate AVX2 instructions to one translation unit. Runtime dispatch
+        # is performed by baseline code before this function is ever called.
+        set_source_files_properties(
+            Source/Physics/String/StringModalKernelsAVX2.cpp
+            PROPERTIES COMPILE_OPTIONS "/arch:AVX2"
+        )
+    endif()
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND
+       CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|amd64|x86_64|X86|x86")
+    set_source_files_properties(
+        Source/Physics/String/StringModalKernelsAVX2.cpp
+        PROPERTIES COMPILE_OPTIONS "-mavx2"
+    )
 endif()
 
 if(PHYSICAL_PIANO_BUILD_TESTS)

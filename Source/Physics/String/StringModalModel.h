@@ -46,7 +46,7 @@ struct StringModalSample final {
     }
 };
 
-class StringModalModel final {
+class alignas(32) StringModalModel final {
 public:
     static constexpr std::size_t maximumModeCount = 64U;
 
@@ -77,7 +77,8 @@ public:
     // Applies the total hammer force over a normalized uniform spatial window
     // centred at the configured strike point. The window is clipped to the
     // speaking string and renormalized when it reaches either termination.
-    // No allocation, locks, trigonometric calls, or exponentials occur here.
+    // No allocation or locks occur here. Spatial projection remains scalar;
+    // the state transition uses an aligned AVX2 kernel when supported.
     [[nodiscard]] StringModalSample processSample(
         double appliedForceN,
         double contactHalfWidthM) noexcept;
@@ -94,41 +95,44 @@ public:
     [[nodiscard]] double getObservationVelocityMPerSecond() const noexcept;
     [[nodiscard]] bool isPrepared() const noexcept;
     [[nodiscard]] bool isFinite() const noexcept;
+    [[nodiscard]] bool usesAvx2Kernel() const noexcept;
 
 private:
-    struct ModeState final {
-        double displacementM{};
-        double velocityMPerSecond{};
-        double angularFrequencySquared{};
-        double dampingPerSecond{};
-        double transitionCosine{};
-        double transitionSineOverFrequency{};
-        double forceShape{};
-        double observationShape{};
-        double frequencyHz{};
-        double waveNumberRadPerM{};
-    };
-
-    [[nodiscard]] static bool advanceModeExactly(
-        ModeState& mode,
-        double modalMassKg,
+    [[nodiscard]] bool advanceModeExactly(
+        std::size_t modeIndex,
         double appliedModalForceN) noexcept;
 
     [[nodiscard]] bool calculateModalForceProjection(
-        const ModeState& mode,
+        std::size_t modeIndex,
         double contactHalfWidthM,
         double& projection) const noexcept;
 
     [[nodiscard]] double calculateStoredEnergyJ() const noexcept;
     void clearPreparedState() noexcept;
 
-    std::array<ModeState, maximumModeCount> modes_{};
+    // Structure-of-arrays: each hot field is contiguous and independently
+    // 32-byte aligned. The projection buffer is reused within each sample.
+    alignas(32) std::array<double, maximumModeCount> displacementM_{};
+    alignas(32) std::array<double, maximumModeCount> velocityMPerSecond_{};
+    alignas(32) std::array<double, maximumModeCount> angularFrequencySquared_{};
+    alignas(32) std::array<double, maximumModeCount> dampingPerSecond_{};
+    alignas(32) std::array<double, maximumModeCount> transitionCosine_{};
+    alignas(32) std::array<double, maximumModeCount> transitionSineOverFrequency_{};
+    alignas(32) std::array<double, maximumModeCount> forceShape_{};
+    alignas(32) std::array<double, maximumModeCount> observationShape_{};
+    alignas(32) std::array<double, maximumModeCount> frequencyHz_{};
+    alignas(32) std::array<double, maximumModeCount> waveNumberRadPerM_{};
+    alignas(32) std::array<double, maximumModeCount> forceProjection_{};
+
     std::size_t activeModeCount_{};
     double sampleRateHz_{};
     double modalMassKg_{};
     double speakingLengthM_{};
     double forcePositionM_{};
+    bool avx2Enabled_{};
     bool prepared_{};
 };
+
+static_assert(alignof(StringModalModel) >= 32U);
 
 } // namespace physical_piano::physics::string
