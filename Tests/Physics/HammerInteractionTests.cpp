@@ -87,6 +87,36 @@ void testStulovFirstOrderHoldRampUpdate() {
                "FOH ramp update matches the analytical memory equation");
 }
 
+void testStulovSmallStepRampIsStable() {
+    using physical_piano::physics::hammer::StulovFeltModel;
+
+    StulovFeltModel felt;
+    const auto configuration = makeFeltConfiguration();
+    expect(felt.prepare(configuration) ==
+               physical_piano::physics::hammer::StulovFeltError::None,
+           "Stulov felt prepares for a very small time-step test");
+
+    constexpr double u0 = 0.2;
+    constexpr double u1 = 0.5;
+    constexpr double h = 1.0e-12;
+    const double ratio = h / configuration.relaxationTimeSeconds;
+    const double rampWeight = ratio *
+        (0.5 + ratio * (-1.0 / 6.0 +
+            ratio * (1.0 / 24.0 - ratio / 120.0)));
+    const double decay = std::exp(-ratio);
+    const double g0 = std::pow(u0, configuration.compressionExponent);
+    const double g1 = std::pow(u1, configuration.compressionExponent);
+    const double expected = -std::expm1(-ratio) * g0 +
+                            rampWeight * (g1 - g0);
+
+    expect(felt.advance(u0, u1, h) ==
+               physical_piano::physics::hammer::StulovFeltError::None,
+           "very small FOH ramp time step is accepted");
+    expectNear(felt.getMemoryState(), expected, 1.0e-20,
+               "small-step FOH ramp coefficient remains cancellation-safe");
+    expect(std::isfinite(decay), "small-step decay coefficient remains finite");
+}
+
 void testStulovForceAndDissipationRemainNonnegative() {
     using physical_piano::physics::hammer::StulovFeltModel;
 
@@ -315,6 +345,11 @@ void testSharedHammerRejectsInvalidConfiguration() {
            "zero initial hammer velocity is rejected");
     expect(!coupler.isActive(),
            "invalid hammer trigger does not activate the coupler");
+    expect(coupler.trigger(std::numeric_limits<double>::max()) ==
+               SharedHammerError::NumericalFailure,
+           "initial hammer kinetic-energy overflow is rejected");
+    expect(!coupler.isActive(),
+           "overflowing hammer trigger leaves the coupler inactive");
 }
 
 } // namespace
@@ -322,6 +357,7 @@ void testSharedHammerRejectsInvalidConfiguration() {
 int main() {
     testStulovConstantCompressionMemoryRelaxation();
     testStulovFirstOrderHoldRampUpdate();
+    testStulovSmallStepRampIsStable();
     testStulovForceAndDissipationRemainNonnegative();
     testStulovInvalidInputsAndMemoryReset();
     testOneHammerCouplesThreeIndependentStrings();
