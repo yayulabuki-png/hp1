@@ -87,6 +87,93 @@ void testHammerCrownGeometryAndKeyInterpolation() {
            "negative indentation is rejected");
 }
 
+void testStulovFeltPowerTableAccuracy() {
+    using physical_piano::physics::hammer::StulovFeltPowerTable;
+
+    constexpr std::array<float, 3U> exponents{
+        2.95F, 3.12F, 3.40F
+    };
+    for (const float exponent : exponents) {
+        StulovFeltPowerTable table;
+        expect(table.prepare(exponent),
+               "felt compression-power table prepares for a literature exponent");
+        for (std::size_t sample = 0U; sample <= 8000U; ++sample) {
+            const float proportion =
+                static_cast<float>(sample) / 8000.0F;
+            const float compression =
+                StulovFeltPowerTable::minimumCompression +
+                proportion * (StulovFeltPowerTable::maximumCompression -
+                              StulovFeltPowerTable::minimumCompression);
+            float actual{};
+            expect(table.evaluate(compression, actual),
+                   "felt power table evaluates an in-range compression");
+            const float exact = std::pow(compression, exponent);
+            const float tolerance = std::max(1.0e-9F, exact * 3.0e-6F);
+            expect(std::isfinite(actual) && std::abs(actual - exact) <= tolerance,
+                   "Hermite felt power interpolation stays within FP32 tolerance");
+        }
+        float unused{};
+        expect(!table.evaluate(0.049F, unused),
+               "felt power table declines values below its domain");
+        expect(!table.evaluate(8.001F, unused),
+               "felt power table declines values above its domain");
+        expect(!table.isPreparedFor(exponent + 0.01F),
+               "felt power table rejects a different compression exponent");
+    }
+}
+
+void testStulovFeltUsesPreparedPowerTable() {
+    using physical_piano::physics::hammer::StulovFeltModel;
+    using physical_piano::physics::hammer::StulovFeltPowerTable;
+
+    StulovFeltPowerTable table;
+    expect(table.prepare(3.12F),
+           "prepared felt power table is available for the model");
+    auto configuration = makeFeltConfiguration();
+    configuration.compressionPowerTable = &table;
+
+    StulovFeltModel felt;
+    expect(felt.prepare(configuration) ==
+               physical_piano::physics::hammer::StulovFeltError::None,
+           "felt model binds the immutable precomputed power table");
+    if (!felt.isPrepared()) {
+        return;
+    }
+
+    for (int step = 0; step <= 160; ++step) {
+        const float compression = 0.05F + static_cast<float>(step) * 0.05F;
+        const auto evaluation = felt.evaluate(compression, false);
+        const float exactElastic =
+            static_cast<float>(configuration.forceScaleN) *
+            std::pow(compression,
+                     static_cast<float>(configuration.compressionExponent));
+        expect(static_cast<bool>(evaluation),
+               "felt evaluation with a prepared table succeeds");
+        expectNear(evaluation.elasticForceN, exactElastic,
+                   std::abs(static_cast<double>(exactElastic)) * 3.0e-6,
+                   "table-backed felt elastic force matches the FP32 power law");
+    }
+
+    const float outOfRangeCompression = 9.0F;
+    const auto fallback = felt.evaluate(outOfRangeCompression, false);
+    const float exactFallback =
+        static_cast<float>(configuration.forceScaleN) *
+        std::pow(outOfRangeCompression,
+                 static_cast<float>(configuration.compressionExponent));
+    expect(static_cast<bool>(fallback),
+           "out-of-table-domain compression uses the exact pow fallback");
+    expectNear(fallback.elasticForceN, exactFallback,
+               std::abs(static_cast<double>(exactFallback)) * 3.0e-6,
+               "out-of-domain fallback matches the FP32 power law");
+
+    auto mismatchedConfiguration = configuration;
+    mismatchedConfiguration.compressionExponent = 3.40;
+    StulovFeltModel mismatched;
+    expect(mismatched.prepare(mismatchedConfiguration) ==
+               physical_piano::physics::hammer::StulovFeltError::InvalidExponent,
+           "a table built for a different felt exponent is rejected");
+}
+
 void testStulovFeltLiteratureCalibrationAnchors() {
     using physical_piano::physics::hammer::StulovFeltCalibration;
 
@@ -638,6 +725,8 @@ void testSharedHammerRejectsInvalidConfiguration() {
 
 int main() {
     testHammerCrownGeometryAndKeyInterpolation();
+    testStulovFeltPowerTableAccuracy();
+    testStulovFeltUsesPreparedPowerTable();
     testStulovFeltLiteratureCalibrationAnchors();
     testStulovConstantCompressionMemoryRelaxation();
     testStulovFirstOrderHoldRampUpdate();

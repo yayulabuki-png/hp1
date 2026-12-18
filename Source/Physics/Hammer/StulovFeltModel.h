@@ -1,6 +1,30 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+
 namespace physical_piano::physics::hammer {
+
+class StulovFeltPowerTable final {
+public:
+    static constexpr std::size_t entryCount = 2049U;
+    static constexpr float minimumCompression = 0.05F;
+    static constexpr float maximumCompression = 8.0F;
+
+    [[nodiscard]] bool prepare(float compressionExponent) noexcept;
+    [[nodiscard]] bool evaluate(
+        float normalizedCompression,
+        float& compressionPower) const noexcept;
+    [[nodiscard]] bool isPreparedFor(float compressionExponent) const noexcept;
+
+private:
+    std::array<float, entryCount> values_{};
+    std::array<float, entryCount> derivatives_{};
+    float compressionExponent_{};
+    float step_{};
+    float inverseStep_{};
+    bool prepared_{};
+};
 
 enum class StulovFeltError {
     None = 0,
@@ -19,6 +43,9 @@ struct StulovFeltConfiguration final {
     double compressionExponent{};
     double relaxationTimeSeconds{};
     double hysteresisRatio{};
+    // Optional immutable table owned by the note template. It must outlive
+    // every voice using this configuration. Null retains the exact pow fallback.
+    const StulovFeltPowerTable* compressionPowerTable{};
 };
 
 struct StulovFeltEvaluation final {
@@ -73,6 +100,7 @@ private:
         float hysteresisRatio{};
     };
     RuntimeConfiguration configuration_{};
+    const StulovFeltPowerTable* compressionPowerTable_{};
     float memoryState_{};
     mutable float cachedCompression_{};
     mutable float cachedCompressionPower_{};

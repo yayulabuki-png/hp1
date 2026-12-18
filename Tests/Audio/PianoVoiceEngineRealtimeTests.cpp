@@ -156,84 +156,90 @@ void testAllocationFreeRenderingAndBlockLoad() {
     constexpr std::array<std::size_t, 6U> blockSizes{
         32U, 64U, 128U, 256U, 512U, 1024U
     };
+    constexpr std::array<std::size_t, 4U> modeCounts{
+        8U, 12U, 16U, 24U
+    };
     constexpr std::array<std::size_t, 2U> polyphonies{
         64U, 128U
     };
 
-    for (const std::size_t polyphony : polyphonies) {
-        PianoVoiceEngine engine;
-        const auto prepareError = engine.prepare(
-            sampleRateHz, PianoVoiceEngine::defaultModeCount, polyphony);
-        expect(prepareError == PianoVoiceEngineError::None,
-               "performance engine prepares at each supported polyphony");
-        if (prepareError != PianoVoiceEngineError::None) {
-            continue;
-        }
-
-        for (const std::size_t blockSize : blockSizes) {
-            std::array<double, repetitions> blockTimesNs{};
-            bool renderFinite = true;
-            bool notesAccepted = true;
-
-            engine.reset();
-            allocationCount.store(0U, std::memory_order_relaxed);
-            trackAllocations.store(true, std::memory_order_release);
-
-            for (std::size_t repetition = 0U;
-                 repetition < repetitions;
-                 ++repetition) {
-                engine.reset();
-                for (std::size_t voice = 0U; voice < polyphony; ++voice) {
-                    if (engine.noteOn(midiNote, velocity) !=
-                        PianoVoiceEngineError::None) {
-                        notesAccepted = false;
-                    }
-                }
-
-                const auto start = std::chrono::steady_clock::now();
-                for (std::size_t sample = 0U; sample < blockSize; ++sample) {
-                    const double output = engine.processSample();
-                    if (!std::isfinite(output)) {
-                        renderFinite = false;
-                    }
-                }
-                const auto finish = std::chrono::steady_clock::now();
-                blockTimesNs[repetition] =
-                    std::chrono::duration<double, std::nano>(finish - start).count();
+    for (const std::size_t modeCount : modeCounts) {
+        for (const std::size_t polyphony : polyphonies) {
+            PianoVoiceEngine engine;
+            const auto prepareError = engine.prepare(
+                sampleRateHz, modeCount, polyphony);
+            expect(prepareError == PianoVoiceEngineError::None,
+                   "performance engine prepares at each mode count and polyphony");
+            if (prepareError != PianoVoiceEngineError::None) {
+                continue;
             }
 
-            trackAllocations.store(false, std::memory_order_release);
-            const std::size_t allocations =
-                allocationCount.load(std::memory_order_relaxed);
-            const double totalTimeNs = blockTimesNs[0] + blockTimesNs[1];
-            const double averageBlockNs =
-                totalTimeNs / static_cast<double>(repetitions);
-            const double maximumBlockNs =
-                std::max(blockTimesNs[0], blockTimesNs[1]);
-            const double blockBudgetNs =
-                static_cast<double>(blockSize) / sampleRateHz * 1.0e9;
-            const double maximumBudgetPercent =
-                100.0 * maximumBlockNs / blockBudgetNs;
+            for (const std::size_t blockSize : blockSizes) {
+                std::array<double, repetitions> blockTimesNs{};
+                bool renderFinite = true;
+                bool notesAccepted = true;
 
-            expect(notesAccepted,
-                   "all voices can be started without exhausting the selected pool");
-            expect(engine.getActiveVoiceCount() == polyphony,
-                   "active voice count reaches the selected polyphony");
-            expect(renderFinite,
-                   "all benchmark output samples remain finite");
-            expect(allocations == 0U,
-                   "noteOn and processSample perform zero dynamic allocations");
-            expect(engine.isFinite(),
-                   "engine state remains finite after high-polyphony rendering");
+                engine.reset();
+                allocationCount.store(0U, std::memory_order_relaxed);
+                trackAllocations.store(true, std::memory_order_release);
 
-            std::cout
-                << "RT_LOAD polyphony=" << polyphony
-                << " block=" << blockSize
-                << " avg_block_us=" << (averageBlockNs / 1000.0)
-                << " max_block_us=" << (maximumBlockNs / 1000.0)
-                << " max_budget_pct=" << maximumBudgetPercent
-                << " allocations=" << allocations
-                << '\n';
+                for (std::size_t repetition = 0U;
+                     repetition < repetitions;
+                     ++repetition) {
+                    engine.reset();
+                    for (std::size_t voice = 0U; voice < polyphony; ++voice) {
+                        if (engine.noteOn(midiNote, velocity) !=
+                            PianoVoiceEngineError::None) {
+                            notesAccepted = false;
+                        }
+                    }
+
+                    const auto start = std::chrono::steady_clock::now();
+                    for (std::size_t sample = 0U; sample < blockSize; ++sample) {
+                        const float output = engine.processSample();
+                        if (!std::isfinite(output)) {
+                            renderFinite = false;
+                        }
+                    }
+                    const auto finish = std::chrono::steady_clock::now();
+                    blockTimesNs[repetition] =
+                        std::chrono::duration<double, std::nano>(finish - start).count();
+                }
+
+                trackAllocations.store(false, std::memory_order_release);
+                const std::size_t allocations =
+                    allocationCount.load(std::memory_order_relaxed);
+                const double totalTimeNs = blockTimesNs[0] + blockTimesNs[1];
+                const double averageBlockNs =
+                    totalTimeNs / static_cast<double>(repetitions);
+                const double maximumBlockNs =
+                    std::max(blockTimesNs[0], blockTimesNs[1]);
+                const double blockBudgetNs =
+                    static_cast<double>(blockSize) / sampleRateHz * 1.0e9;
+                const double maximumBudgetPercent =
+                    100.0 * maximumBlockNs / blockBudgetNs;
+
+                expect(notesAccepted,
+                       "all voices can be started without exhausting the selected pool");
+                expect(engine.getActiveVoiceCount() == polyphony,
+                       "active voice count reaches the selected polyphony");
+                expect(renderFinite,
+                       "all benchmark output samples remain finite");
+                expect(allocations == 0U,
+                       "noteOn and processSample perform zero dynamic allocations");
+                expect(engine.isFinite(),
+                       "engine state remains finite after high-polyphony rendering");
+
+                std::cout
+                    << "RT_LOAD modes=" << modeCount
+                    << " polyphony=" << polyphony
+                    << " block=" << blockSize
+                    << " avg_block_us=" << (averageBlockNs / 1000.0)
+                    << " max_block_us=" << (maximumBlockNs / 1000.0)
+                    << " max_budget_pct=" << maximumBudgetPercent
+                    << " allocations=" << allocations
+                    << '\n';
+            }
         }
     }
 }

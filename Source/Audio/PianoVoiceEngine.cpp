@@ -67,6 +67,11 @@ PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
             key.midiNote - calibration::PianoScale::firstMidiNote)];
         noteTemplate.crownRadiusM = static_cast<float>(feltProfile->hammerCrownRadiusM);
         noteTemplate.stringCount = key.stringsPerNote;
+        if (!noteTemplate.feltPowerTable.prepare(
+                static_cast<float>(feltProfile->compressionExponent))) {
+            clearTemplates();
+            return PianoVoiceEngineError::ReferenceDataUnavailable;
+        }
         const float strikeRatio = static_cast<float>(
             key.hammerStrikeDistanceFromNearEndM / key.speakingLengthM);
         const physics::string::StringModalConfiguration configuration{
@@ -98,7 +103,8 @@ PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
             }
             noteTemplate.feltConfigurations[i] = {
                 feltProfile->forceScaleN, feltProfile->compressionExponent,
-                feltProfile->relaxationTimeSeconds, feltProfile->hysteresisRatio
+                feltProfile->relaxationTimeSeconds, feltProfile->hysteresisRatio,
+                &noteTemplate.feltPowerTable
             };
             noteTemplate.compressionScalesM[i] = static_cast<float>(feltProfile->stringDiameterM);
         }
