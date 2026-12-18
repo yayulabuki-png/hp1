@@ -95,6 +95,6 @@ The headless test executable checks:
 - total hammer reaction equals the sum of per-string forces;
 - each unison string receives vibrational energy;
 - finite mechanical-energy and dissipation diagnostics;
-- rejection of invalid masses, compression scales, velocities, and felt parameters.
+- rejection of invalid masses, compression scales, velocities, duplicate string-state pointers, and felt parameters.
 
 Passing these tests is not the research audit's final acoustic listening acceptance.
