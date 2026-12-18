@@ -35,4 +35,24 @@ namespace physical_piano::physics::string::detail {
     const float* transitionSineOverFrequency,
     const float* forceProjection) noexcept;
 
+
+// Reduces observation-shape dot products over aligned FP32 modal arrays.
+// modeCount must be a multiple of eight; scalar tails are handled by the caller.
+[[nodiscard]] bool reduceModalObservationsAVX2(
+    std::size_t modeCount,
+    const float* observationShape,
+    const float* displacementM,
+    const float* velocityMPerSecond,
+    float& observedDisplacementM,
+    float& observedVelocityMPerSecond) noexcept;
+
+// FMA3 reduction variant; call only after cpuSupportsAvx2Fma() succeeds.
+[[nodiscard]] bool reduceModalObservationsAVX2FMA(
+    std::size_t modeCount,
+    const float* observationShape,
+    const float* displacementM,
+    const float* velocityMPerSecond,
+    float& observedDisplacementM,
+    float& observedVelocityMPerSecond) noexcept;
+
 } // namespace physical_piano::physics::string::detail
