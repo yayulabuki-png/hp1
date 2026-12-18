@@ -25,6 +25,197 @@ namespace {
 } // namespace
 #endif
 
+namespace {
+template <bool useFma>
+[[nodiscard]] bool calculateInteriorForceProjections(
+    std::size_t modeCount,
+    const float* waveNumberRadPerM,
+    const float* forceShape,
+    float contactHalfWidthM,
+    const float* sincLookup,
+    std::size_t sincLookupIntervals,
+    float maximumSincPhase,
+    float* forceProjection) noexcept {
+#if PHYSICAL_PIANO_X86
+    if (modeCount == 0U || (modeCount % 8U) != 0U ||
+        waveNumberRadPerM == nullptr || forceShape == nullptr ||
+        sincLookup == nullptr || forceProjection == nullptr ||
+        !std::isfinite(contactHalfWidthM) || contactHalfWidthM < 0.0F ||
+        sincLookupIntervals == 0U ||
+        sincLookupIntervals >= static_cast<std::size_t>(
+            std::numeric_limits<int>::max()) ||
+        !std::isfinite(maximumSincPhase) || maximumSincPhase <= 0.0F ||
+        (reinterpret_cast<std::uintptr_t>(waveNumberRadPerM) & 31U) != 0U ||
+        (reinterpret_cast<std::uintptr_t>(forceShape) & 31U) != 0U ||
+        (reinterpret_cast<std::uintptr_t>(forceProjection) & 31U) != 0U) {
+        return false;
+    }
+
+    const float tableScale =
+        static_cast<float>(sincLookupIntervals) / maximumSincPhase;
+    if (!std::isfinite(tableScale) || tableScale <= 0.0F) {
+        return false;
+    }
+
+    const __m256 halfWidth = _mm256_set1_ps(contactHalfWidthM);
+    const __m256 scale = _mm256_set1_ps(tableScale);
+    const __m256 maxPhase = _mm256_set1_ps(maximumSincPhase);
+    const __m256 maxAcceptedPhase =
+        _mm256_set1_ps(maximumSincPhase + 1.0e-6F);
+    const __m256 zero = _mm256_setzero_ps();
+    const __m256 one = _mm256_set1_ps(1.0F);
+    const __m256 invSix = _mm256_set1_ps(1.0F / 6.0F);
+    const __m256 inv120 = _mm256_set1_ps(1.0F / 120.0F);
+    const __m256 inv5040 = _mm256_set1_ps(1.0F / 5040.0F);
+    const __m256 inv362880 = _mm256_set1_ps(1.0F / 362880.0F);
+    const __m256 inv39916800 = _mm256_set1_ps(1.0F / 39916800.0F);
+    const __m256 absoluteMask = _mm256_castsi256_ps(
+        _mm256_set1_epi32(0x7fffffff));
+    const __m256 maximumFinite =
+        _mm256_set1_ps(std::numeric_limits<float>::max());
+    const __m256i lastInterval =
+        _mm256_set1_epi32(static_cast<int>(sincLookupIntervals - 1U));
+    const __m256i oneInteger = _mm256_set1_epi32(1);
+
+    for (std::size_t index = 0U; index < modeCount; index += 8U) {
+        const __m256 waveNumber =
+            _mm256_load_ps(waveNumberRadPerM + index);
+        const __m256 shape = _mm256_load_ps(forceShape + index);
+        const __m256 phase = _mm256_mul_ps(waveNumber, halfWidth);
+        const __m256 absPhase = _mm256_and_ps(phase, absoluteMask);
+        const int finitePhase = _mm256_movemask_ps(
+            _mm256_cmp_ps(absPhase, maximumFinite, _CMP_LE_OQ));
+        const int nonNegativePhase = _mm256_movemask_ps(
+            _mm256_cmp_ps(phase, zero, _CMP_GE_OQ));
+        const int withinLookupDomain = _mm256_movemask_ps(
+            _mm256_cmp_ps(phase, maxAcceptedPhase, _CMP_LE_OQ));
+        if (finitePhase != 0xFF || nonNegativePhase != 0xFF ||
+            withinLookupDomain != 0xFF) {
+            return false;
+        }
+
+        const __m256 boundedPhase = _mm256_min_ps(phase, maxPhase);
+        const __m256 phaseSquared = _mm256_mul_ps(phase, phase);
+        const __m256 phaseFourth =
+            _mm256_mul_ps(phaseSquared, phaseSquared);
+        const __m256 phaseSixth =
+            _mm256_mul_ps(phaseFourth, phaseSquared);
+        const __m256 phaseEighth =
+            _mm256_mul_ps(phaseFourth, phaseFourth);
+        const __m256 phaseTenth =
+            _mm256_mul_ps(phaseEighth, phaseSquared);
+
+        __m256 polynomial{};
+        if constexpr (useFma) {
+            // Horner form uses FMA3 while retaining the tenth-order
+            // small-phase approximation used by the scalar reference path.
+            polynomial = _mm256_fnmadd_ps(
+                phaseSquared, inv39916800, inv362880);
+            polynomial = _mm256_fmadd_ps(
+                polynomial, phaseSquared, _mm256_sub_ps(zero, inv5040));
+            polynomial = _mm256_fmadd_ps(
+                polynomial, phaseSquared, inv120);
+            polynomial = _mm256_fmadd_ps(
+                polynomial, phaseSquared, _mm256_sub_ps(zero, invSix));
+            polynomial = _mm256_fmadd_ps(polynomial, phaseSquared, one);
+        } else {
+            polynomial = _mm256_sub_ps(
+                one, _mm256_mul_ps(phaseSquared, invSix));
+            polynomial = _mm256_add_ps(
+                polynomial, _mm256_mul_ps(phaseFourth, inv120));
+            polynomial = _mm256_sub_ps(
+                polynomial, _mm256_mul_ps(phaseSixth, inv5040));
+            polynomial = _mm256_add_ps(
+                polynomial, _mm256_mul_ps(phaseEighth, inv362880));
+            polynomial = _mm256_sub_ps(
+                polynomial, _mm256_mul_ps(phaseTenth, inv39916800));
+        }
+
+        const __m256 tablePosition =
+            _mm256_mul_ps(boundedPhase, scale);
+        const __m256i rawLowerIndex =
+            _mm256_cvttps_epi32(tablePosition);
+        const __m256i lowerIndex =
+            _mm256_min_epi32(rawLowerIndex, lastInterval);
+        const __m256i upperIndex =
+            _mm256_add_epi32(lowerIndex, oneInteger);
+        const __m256 fraction = _mm256_sub_ps(
+            tablePosition, _mm256_cvtepi32_ps(lowerIndex));
+        const __m256 inverseFraction =
+            _mm256_sub_ps(one, fraction);
+
+        const __m256 lowerValue =
+            _mm256_i32gather_ps(sincLookup, lowerIndex, 4);
+        const __m256 upperValue =
+            _mm256_i32gather_ps(sincLookup, upperIndex, 4);
+
+        __m256 interpolated{};
+        if constexpr (useFma) {
+            interpolated = _mm256_fmadd_ps(
+                fraction, _mm256_sub_ps(upperValue, lowerValue), lowerValue);
+        } else {
+            interpolated = _mm256_add_ps(
+                _mm256_mul_ps(inverseFraction, lowerValue),
+                _mm256_mul_ps(fraction, upperValue));
+        }
+
+        const __m256 smallPhaseMask = _mm256_cmp_ps(
+            phase, one, _CMP_LE_OQ);
+        const __m256 sinc = _mm256_blendv_ps(
+            interpolated, polynomial, smallPhaseMask);
+        const __m256 projection = _mm256_mul_ps(shape, sinc);
+        const __m256 absProjection =
+            _mm256_and_ps(projection, absoluteMask);
+        const int finiteProjection = _mm256_movemask_ps(
+            _mm256_cmp_ps(absProjection, maximumFinite, _CMP_LE_OQ));
+        if (finiteProjection != 0xFF) {
+            return false;
+        }
+        _mm256_store_ps(forceProjection + index, projection);
+    }
+    return true;
+#else
+    (void)modeCount;
+    (void)waveNumberRadPerM;
+    (void)forceShape;
+    (void)contactHalfWidthM;
+    (void)sincLookup;
+    (void)sincLookupIntervals;
+    (void)maximumSincPhase;
+    (void)forceProjection;
+    return false;
+#endif
+}
+} // namespace
+
+bool calculateInteriorForceProjectionsAVX2(
+    std::size_t modeCount,
+    const float* waveNumberRadPerM,
+    const float* forceShape,
+    float contactHalfWidthM,
+    const float* sincLookup,
+    std::size_t sincLookupIntervals,
+    float maximumSincPhase,
+    float* forceProjection) noexcept {
+    return calculateInteriorForceProjections<false>(
+        modeCount, waveNumberRadPerM, forceShape, contactHalfWidthM,
+        sincLookup, sincLookupIntervals, maximumSincPhase, forceProjection);
+}
+
+bool calculateInteriorForceProjectionsAVX2FMA(
+    std::size_t modeCount,
+    const float* waveNumberRadPerM,
+    const float* forceShape,
+    float contactHalfWidthM,
+    const float* sincLookup,
+    std::size_t sincLookupIntervals,
+    float maximumSincPhase,
+    float* forceProjection) noexcept {
+    return calculateInteriorForceProjections<true>(
+        modeCount, waveNumberRadPerM, forceShape, contactHalfWidthM,
+        sincLookup, sincLookupIntervals, maximumSincPhase, forceProjection);
+}
+
 bool advanceModesAVX2(
     std::size_t modeCount,
     float appliedForceN,
