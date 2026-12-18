@@ -46,6 +46,12 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
             reset();
             return SharedHammerError::InvalidStringPointer;
         }
+        for (std::size_t previous = 0U; previous < index; ++previous) {
+            if (strings[previous] == strings[index]) {
+                reset();
+                return SharedHammerError::InvalidStringPointer;
+            }
+        }
         if (!strings[index]->isPrepared() || !strings[index]->isFinite()) {
             reset();
             return SharedHammerError::StringNotPrepared;
