@@ -96,15 +96,6 @@ template <bool useFma>
 
         const __m256 boundedPhase = _mm256_min_ps(phase, maxPhase);
         const __m256 phaseSquared = _mm256_mul_ps(phase, phase);
-        const __m256 phaseFourth =
-            _mm256_mul_ps(phaseSquared, phaseSquared);
-        const __m256 phaseSixth =
-            _mm256_mul_ps(phaseFourth, phaseSquared);
-        const __m256 phaseEighth =
-            _mm256_mul_ps(phaseFourth, phaseFourth);
-        const __m256 phaseTenth =
-            _mm256_mul_ps(phaseEighth, phaseSquared);
-
         __m256 polynomial{};
         if constexpr (useFma) {
             // Horner form uses FMA3 while retaining the tenth-order
@@ -119,6 +110,14 @@ template <bool useFma>
                 polynomial, phaseSquared, _mm256_sub_ps(zero, invSix));
             polynomial = _mm256_fmadd_ps(polynomial, phaseSquared, one);
         } else {
+            const __m256 phaseFourth =
+                _mm256_mul_ps(phaseSquared, phaseSquared);
+            const __m256 phaseSixth =
+                _mm256_mul_ps(phaseFourth, phaseSquared);
+            const __m256 phaseEighth =
+                _mm256_mul_ps(phaseFourth, phaseFourth);
+            const __m256 phaseTenth =
+                _mm256_mul_ps(phaseEighth, phaseSquared);
             polynomial = _mm256_sub_ps(
                 one, _mm256_mul_ps(phaseSquared, invSix));
             polynomial = _mm256_add_ps(
