@@ -32,6 +32,7 @@ struct SharedHammerSample final {
     double totalContactForceN{};
     double storedMechanicalEnergyJ{};
     double dissipatedEnergyJ{};
+    double energyBalanceResidualJ{};
     std::array<double, 3U> stringContactForcesN{};
     std::size_t stringCount{};
     std::size_t activeContactCount{};
