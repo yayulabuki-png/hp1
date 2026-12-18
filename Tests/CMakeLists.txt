@@ -46,8 +46,25 @@ add_test(
     COMMAND PhysicalPianoStringModalTests
 )
 
+add_executable(PhysicalPianoHammerInteractionTests
+    Physics/HammerInteractionTests.cpp
+)
+
+target_link_libraries(PhysicalPianoHammerInteractionTests
+    PRIVATE
+        PhysicalPianoCore
+)
+
+target_compile_features(PhysicalPianoHammerInteractionTests PRIVATE cxx_std_20)
+
+add_test(
+    NAME PhysicalPiano.HammerInteraction
+    COMMAND PhysicalPianoHammerInteractionTests
+)
+
 if(MSVC)
     target_compile_options(PhysicalPianoReferenceDataTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
     target_compile_options(PhysicalPianoInharmonicityTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
     target_compile_options(PhysicalPianoStringModalTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    target_compile_options(PhysicalPianoHammerInteractionTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()
