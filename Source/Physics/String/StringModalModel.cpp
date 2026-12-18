@@ -2,7 +2,10 @@
 
 #include "InharmonicityModel.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 
 namespace physical_piano::physics::string {
 namespace {
@@ -11,6 +14,8 @@ constexpr double pi = 3.141592653589793238462643383279502884;
 constexpr double twoPi = 2.0 * pi;
 constexpr double maximumNormalizedFrequency = 0.45;
 constexpr double criticalDampingRelativeTolerance = 1.0e-12;
+constexpr std::size_t spatialLookupIntervals = 65536U;
+constexpr double spatialLookupMaximumPhase = 64.0 * pi;
 
 [[nodiscard]] bool positiveFinite(double value) noexcept {
     return std::isfinite(value) && value > 0.0;
@@ -24,6 +29,62 @@ constexpr double criticalDampingRelativeTolerance = 1.0e-12;
     return std::isfinite(value) && value > 0.0 && value < 1.0;
 }
 
+struct SpatialLookupTable final {
+    std::array<double, spatialLookupIntervals + 1U> sine{};
+    std::array<double, spatialLookupIntervals + 1U> cosine{};
+
+    SpatialLookupTable() noexcept {
+        for (std::size_t index = 0U;
+             index <= spatialLookupIntervals;
+             ++index) {
+            const double phase =
+                spatialLookupMaximumPhase *
+                static_cast<double>(index) /
+                static_cast<double>(spatialLookupIntervals);
+            sine[index] = std::sin(phase);
+            cosine[index] = std::cos(phase);
+        }
+    }
+
+    [[nodiscard]] bool lookup(
+        double phase,
+        double& sineValue,
+        double& cosineValue) const noexcept {
+        if (!nonNegativeFinite(phase) ||
+            phase > spatialLookupMaximumPhase + 1.0e-10) {
+            return false;
+        }
+
+        const double boundedPhase =
+            std::min(phase, spatialLookupMaximumPhase);
+        const double tablePosition =
+            boundedPhase *
+            static_cast<double>(spatialLookupIntervals) /
+            spatialLookupMaximumPhase;
+        const auto lowerIndex = static_cast<std::size_t>(tablePosition);
+
+        if (lowerIndex >= spatialLookupIntervals) {
+            sineValue = sine.back();
+            cosineValue = cosine.back();
+            return std::isfinite(sineValue) && std::isfinite(cosineValue);
+        }
+
+        const double fraction =
+            tablePosition - static_cast<double>(lowerIndex);
+        const double inverseFraction = 1.0 - fraction;
+        sineValue =
+            inverseFraction * sine[lowerIndex] +
+            fraction * sine[lowerIndex + 1U];
+        cosineValue =
+            inverseFraction * cosine[lowerIndex] +
+            fraction * cosine[lowerIndex + 1U];
+        return std::isfinite(sineValue) && std::isfinite(cosineValue);
+    }
+};
+
+// Constructed before main; the audio callback only performs table reads.
+const SpatialLookupTable spatialLookup{};
+
 } // namespace
 
 StringModalError StringModalModel::prepare(
@@ -33,6 +94,8 @@ StringModalError StringModalModel::prepare(
     activeModeCount_ = 0U;
     sampleRateHz_ = 0.0;
     modalMassKg_ = 0.0;
+    speakingLengthM_ = 0.0;
+    forcePositionM_ = 0.0;
     prepared_ = false;
 
     if (!physicalParameters.isValid()) {
@@ -156,6 +219,7 @@ StringModalError StringModalModel::prepare(
         if (!positiveFinite(partialFrequency.value) ||
             !nonNegativeFinite(damping) ||
             !positiveFinite(angularFrequencySquared) ||
+            !positiveFinite(waveNumber) ||
             !std::isfinite(transitionCosine) ||
             !std::isfinite(transitionSineOverFrequency) ||
             !std::isfinite(forceShape) ||
@@ -172,7 +236,8 @@ StringModalError StringModalModel::prepare(
             transitionSineOverFrequency,
             forceShape,
             observationShape,
-            partialFrequency.value
+            partialFrequency.value,
+            waveNumber
         };
 
         ++activeModeCount_;
@@ -184,6 +249,9 @@ StringModalError StringModalModel::prepare(
 
     sampleRateHz_ = configuration.sampleRateHz;
     modalMassKg_ = modalMass;
+    speakingLengthM_ = physicalParameters.speakingLengthM;
+    forcePositionM_ =
+        configuration.forcePositionRatio * physicalParameters.speakingLengthM;
     prepared_ = true;
     return StringModalError::None;
 }
@@ -195,7 +263,14 @@ void StringModalModel::reset() noexcept {
     }
 }
 
-StringModalSample StringModalModel::processSample(double appliedForceN) noexcept {
+StringModalSample StringModalModel::processSample(
+    double appliedForceN) noexcept {
+    return processSample(appliedForceN, 0.0);
+}
+
+StringModalSample StringModalModel::processSample(
+    double appliedForceN,
+    double contactHalfWidthM) noexcept {
     if (!prepared_) {
         return {StringModalError::InvalidPhysicalParameters};
     }
@@ -204,10 +279,20 @@ StringModalSample StringModalModel::processSample(double appliedForceN) noexcept
         return {StringModalError::NonFiniteForce};
     }
 
+    if (!nonNegativeFinite(contactHalfWidthM)) {
+        return {StringModalError::InvalidContactWidth};
+    }
+
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
         auto& mode = modes_[index];
-        const double modalForce = appliedForceN * mode.forceShape;
+        double forceProjection{};
+        if (!calculateModalForceProjection(
+                mode, contactHalfWidthM, forceProjection)) {
+            reset();
+            return {StringModalError::NumericalFailure};
+        }
 
+        const double modalForce = appliedForceN * forceProjection;
         if (!std::isfinite(modalForce) ||
             !advanceModeExactly(mode, modalMassKg_, modalForce)) {
             reset();
@@ -220,12 +305,19 @@ StringModalSample StringModalModel::processSample(double appliedForceN) noexcept
 
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
         const auto& mode = modes_[index];
+        double forceProjection{};
+        if (!calculateModalForceProjection(
+                mode, contactHalfWidthM, forceProjection)) {
+            reset();
+            return {StringModalError::NumericalFailure};
+        }
+
         result.displacementM +=
             mode.observationShape * mode.displacementM;
         result.velocityMPerSecond +=
             mode.observationShape * mode.velocityMPerSecond;
         result.forcePointVelocityMPerSecond +=
-            mode.forceShape * mode.velocityMPerSecond;
+            forceProjection * mode.velocityMPerSecond;
         result.storedEnergyJ +=
             0.5 * modalMassKg_ *
             (mode.velocityMPerSecond * mode.velocityMPerSecond +
@@ -266,6 +358,21 @@ double StringModalModel::getModeDampingPerSecond(
         : 0.0;
 }
 
+double StringModalModel::getModeForceProjection(
+    std::size_t zeroBasedMode,
+    double contactHalfWidthM) const noexcept {
+    if (zeroBasedMode >= activeModeCount_ ||
+        !nonNegativeFinite(contactHalfWidthM)) {
+        return 0.0;
+    }
+
+    double projection{};
+    return calculateModalForceProjection(
+        modes_[zeroBasedMode], contactHalfWidthM, projection)
+        ? projection
+        : 0.0;
+}
+
 double StringModalModel::getStoredEnergyJ() const noexcept {
     return calculateStoredEnergyJ();
 }
@@ -294,7 +401,10 @@ bool StringModalModel::isPrepared() const noexcept {
 
 bool StringModalModel::isFinite() const noexcept {
     if (!prepared_ || !positiveFinite(sampleRateHz_) ||
-        !positiveFinite(modalMassKg_) || activeModeCount_ == 0U ||
+        !positiveFinite(modalMassKg_) ||
+        !positiveFinite(speakingLengthM_) ||
+        !positiveFinite(forcePositionM_) ||
+        activeModeCount_ == 0U ||
         activeModeCount_ > maximumModeCount) {
         return false;
     }
@@ -309,12 +419,76 @@ bool StringModalModel::isFinite() const noexcept {
             !std::isfinite(mode.transitionSineOverFrequency) ||
             !std::isfinite(mode.forceShape) ||
             !std::isfinite(mode.observationShape) ||
-            !positiveFinite(mode.frequencyHz)) {
+            !positiveFinite(mode.frequencyHz) ||
+            !positiveFinite(mode.waveNumberRadPerM)) {
             return false;
         }
     }
 
     return std::isfinite(calculateStoredEnergyJ());
+}
+
+bool StringModalModel::calculateModalForceProjection(
+    const ModeState& mode,
+    double contactHalfWidthM,
+    double& projection) const noexcept {
+    projection = 0.0;
+    if (!nonNegativeFinite(contactHalfWidthM) ||
+        !positiveFinite(speakingLengthM_) ||
+        !positiveFinite(forcePositionM_)) {
+        return false;
+    }
+
+    if (contactHalfWidthM == 0.0) {
+        projection = mode.forceShape;
+        return true;
+    }
+
+    const double leftUnclipped = forcePositionM_ - contactHalfWidthM;
+    const double rightUnclipped = forcePositionM_ + contactHalfWidthM;
+    const double left = std::max(0.0, leftUnclipped);
+    const double right = std::min(speakingLengthM_, rightUnclipped);
+    const double span = right - left;
+
+    if (!positiveFinite(span)) {
+        return false;
+    }
+
+    if (leftUnclipped >= 0.0 && rightUnclipped <= speakingLengthM_) {
+        const double phase = mode.waveNumberRadPerM * contactHalfWidthM;
+        double sineValue{};
+        double cosineUnused{};
+        if (!spatialLookup.lookup(phase, sineValue, cosineUnused)) {
+            return false;
+        }
+
+        double sinc{};
+        if (std::abs(phase) < 1.0e-6) {
+            const double phaseSquared = phase * phase;
+            sinc = 1.0 - phaseSquared / 6.0 +
+                   phaseSquared * phaseSquared / 120.0;
+        } else {
+            sinc = sineValue / phase;
+        }
+        projection = mode.forceShape * sinc;
+        return std::isfinite(projection);
+    }
+
+    const double leftPhase = mode.waveNumberRadPerM * left;
+    const double rightPhase = mode.waveNumberRadPerM * right;
+    double leftSine{};
+    double leftCosine{};
+    double rightSine{};
+    double rightCosine{};
+    if (!spatialLookup.lookup(leftPhase, leftSine, leftCosine) ||
+        !spatialLookup.lookup(rightPhase, rightSine, rightCosine)) {
+        return false;
+    }
+
+    projection =
+        (leftCosine - rightCosine) /
+        (mode.waveNumberRadPerM * span);
+    return std::isfinite(projection);
 }
 
 bool StringModalModel::advanceModeExactly(

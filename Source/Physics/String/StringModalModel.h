@@ -15,6 +15,7 @@ enum class StringModalError {
     InvalidInharmonicity,
     InvalidDamping,
     InvalidPosition,
+    InvalidContactWidth,
     NoModesBelowNyquist,
     NonFiniteForce,
     NumericalFailure
@@ -49,25 +50,32 @@ public:
 
     StringModalModel() = default;
 
-    // Call outside the audio callback. Frequencies, shapes, damping, and
-    // exact one-sample transition coefficients are precomputed here.
+    // Call outside the audio callback. Frequencies, shapes, damping, exact
+    // one-sample transitions, and spatial-lookup tables are prepared here.
     [[nodiscard]] StringModalError prepare(
         const StringPhysicalParameters& physicalParameters,
         const StringModalConfiguration& configuration) noexcept;
 
-    // Clears modal displacement and velocity without changing the prepared model.
     void reset() noexcept;
 
-    // Advances one sample with a point force held constant over this sample.
-    // The observation point is interior to the ideal simply-supported string;
-    // this is not yet a moving-bridge or soundboard coupling solution.
-    // No allocation, locking, trigonometric functions, or exponentials occur here.
+    // Point-force compatibility path.
     [[nodiscard]] StringModalSample processSample(double appliedForceN) noexcept;
+
+    // Applies the total hammer force over a normalized uniform spatial window
+    // centred at the configured strike point. The window is clipped to the
+    // speaking string and renormalized when it reaches either termination.
+    // No allocation, locks, trigonometric calls, or exponentials occur here.
+    [[nodiscard]] StringModalSample processSample(
+        double appliedForceN,
+        double contactHalfWidthM) noexcept;
 
     [[nodiscard]] std::size_t getActiveModeCount() const noexcept;
     [[nodiscard]] double getSampleRateHz() const noexcept;
     [[nodiscard]] double getModeFrequencyHz(std::size_t zeroBasedMode) const noexcept;
     [[nodiscard]] double getModeDampingPerSecond(std::size_t zeroBasedMode) const noexcept;
+    [[nodiscard]] double getModeForceProjection(
+        std::size_t zeroBasedMode,
+        double contactHalfWidthM) const noexcept;
     [[nodiscard]] double getStoredEnergyJ() const noexcept;
     [[nodiscard]] double getObservationDisplacementM() const noexcept;
     [[nodiscard]] double getObservationVelocityMPerSecond() const noexcept;
@@ -85,6 +93,7 @@ private:
         double forceShape{};
         double observationShape{};
         double frequencyHz{};
+        double waveNumberRadPerM{};
     };
 
     [[nodiscard]] static bool advanceModeExactly(
@@ -92,12 +101,19 @@ private:
         double modalMassKg,
         double appliedModalForceN) noexcept;
 
+    [[nodiscard]] bool calculateModalForceProjection(
+        const ModeState& mode,
+        double contactHalfWidthM,
+        double& projection) const noexcept;
+
     [[nodiscard]] double calculateStoredEnergyJ() const noexcept;
 
     std::array<ModeState, maximumModeCount> modes_{};
     std::size_t activeModeCount_{};
     double sampleRateHz_{};
     double modalMassKg_{};
+    double speakingLengthM_{};
+    double forcePositionM_{};
     bool prepared_{};
 };
 
