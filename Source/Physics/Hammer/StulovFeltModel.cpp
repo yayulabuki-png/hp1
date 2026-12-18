@@ -46,6 +46,10 @@ void StulovFeltModel::reset() noexcept {
     prepared_ = false;
 }
 
+void StulovFeltModel::resetState() noexcept {
+    memoryState_ = 0.0;
+}
+
 StulovFeltEvaluation StulovFeltModel::evaluate(
     double normalizedCompression) const noexcept {
     if (!prepared_) {
@@ -99,8 +103,10 @@ StulovFeltError StulovFeltModel::advance(
     const double oneMinusDecay = -std::expm1(-ratio);
     const double g0 = compressionPower(normalizedCompressionStart);
     const double g1 = compressionPower(normalizedCompressionEnd);
-    const double rampWeight =
-        1.0 - oneMinusDecay / ratio;
+    const double rampWeight = ratio < 1.0e-4
+        ? ratio * (0.5 + ratio * (-1.0 / 6.0 +
+            ratio * (1.0 / 24.0 - ratio / 120.0)))
+        : 1.0 - oneMinusDecay / ratio;
     const double newState =
         decay * memoryState_ +
         oneMinusDecay * g0 +
