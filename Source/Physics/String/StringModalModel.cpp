@@ -503,7 +503,34 @@ StringModalSample StringModalModel::processSample(
             return {StringModalError::NumericalFailure};
         }
 
-        for (std::size_t index = 0U; index < activeModeCount_; ++index) {
+        std::size_t firstScalarProjectionMode = 0U;
+        const std::size_t vectorProjectionModeCount =
+            activeModeCount_ & ~std::size_t{7U};
+        if (avx2Enabled_ && !contactGeometry.pointForce &&
+            contactGeometry.interior && vectorProjectionModeCount >= 8U) {
+            const bool projected = fmaEnabled_
+                ? detail::calculateInteriorForceProjectionsAVX2FMA(
+                      vectorProjectionModeCount,
+                      waveNumberRadPerM_.data(), forceShape_.data(),
+                      contactGeometry.halfWidthM,
+                      spatialLookup.sinc.data(), spatialLookupIntervals,
+                      spatialLookupMaximumPhase, forceProjection_.data())
+                : detail::calculateInteriorForceProjectionsAVX2(
+                      vectorProjectionModeCount,
+                      waveNumberRadPerM_.data(), forceShape_.data(),
+                      contactGeometry.halfWidthM,
+                      spatialLookup.sinc.data(), spatialLookupIntervals,
+                      spatialLookupMaximumPhase, forceProjection_.data());
+            if (projected) {
+                firstScalarProjectionMode = vectorProjectionModeCount;
+            }
+        }
+
+        // AVX2 handles aligned groups for an interior contact window. The
+        // scalar implementation remains the correctness fallback for tails,
+        // clipped geometry, point forces, and unsupported CPUs.
+        for (std::size_t index = firstScalarProjectionMode;
+             index < activeModeCount_; ++index) {
             if (!calculateModalForceProjection(
                     index, contactGeometry, forceProjection_[index])) {
                 reset();
