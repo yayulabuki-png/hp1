@@ -43,6 +43,14 @@ StulovFeltError StulovFeltModel::prepare(
 void StulovFeltModel::reset() noexcept {
     configuration_ = {};
     memoryState_ = 0.0;
+    cachedCompression_ = 0.0;
+    cachedCompressionPower_ = 0.0;
+    compressionPowerCacheValid_ = false;
+    cachedTimeStepSeconds_ = 0.0;
+    cachedDecay_ = 0.0;
+    cachedOneMinusDecay_ = 0.0;
+    cachedRampWeight_ = 0.0;
+    timeStepCacheValid_ = false;
     prepared_ = false;
 }
 
@@ -51,7 +59,8 @@ void StulovFeltModel::resetState() noexcept {
 }
 
 StulovFeltEvaluation StulovFeltModel::evaluate(
-    double normalizedCompression) const noexcept {
+    double normalizedCompression,
+    bool includeEnergyDiagnostics) const noexcept {
     if (!prepared_) {
         return {StulovFeltError::InvalidState};
     }
@@ -62,15 +71,35 @@ StulovFeltEvaluation StulovFeltModel::evaluate(
     const double elastic = compressionPower(normalizedCompression);
     const double rawForce = configuration_.forceScaleN *
         (elastic - configuration_.hysteresisRatio * memoryState_);
-    const double freeEnergy =
-        calculateFreeEnergyPerNormalizedUnit(normalizedCompression);
-    const double dissipation =
-        calculateDissipationRatePerNormalizedUnit(normalizedCompression);
-
-    if (!std::isfinite(elastic) || !std::isfinite(rawForce) ||
-        !std::isfinite(freeEnergy) || !std::isfinite(dissipation) ||
-        freeEnergy < 0.0 || dissipation < 0.0) {
+    if (!std::isfinite(elastic) || !std::isfinite(rawForce)) {
         return {StulovFeltError::NumericalFailure};
+    }
+
+    double freeEnergy = 0.0;
+    double dissipation = 0.0;
+    if (includeEnergyDiagnostics) {
+        const double exponent = configuration_.compressionExponent;
+        const double epsilon = configuration_.hysteresisRatio;
+        const double rootState = memoryState_ == 0.0
+            ? 0.0 : std::pow(memoryState_, 1.0 / exponent);
+        freeEnergy = configuration_.forceScaleN *
+            (normalizedCompression * elastic / (exponent + 1.0) -
+             epsilon * normalizedCompression * memoryState_ +
+             epsilon * exponent * memoryState_ * rootState /
+                 (exponent + 1.0));
+        const double dissipationScale =
+            configuration_.forceScaleN * epsilon /
+            configuration_.relaxationTimeSeconds;
+        dissipation = std::max(
+            0.0,
+            dissipationScale * (normalizedCompression - rootState) *
+                (elastic - memoryState_));
+
+        if (!std::isfinite(rootState) || !std::isfinite(freeEnergy) ||
+            !std::isfinite(dissipation) || freeEnergy < 0.0 ||
+            dissipation < 0.0) {
+            return {StulovFeltError::NumericalFailure};
+        }
     }
 
     return {
@@ -97,24 +126,31 @@ StulovFeltError StulovFeltModel::advance(
         return StulovFeltError::InvalidTimeStep;
     }
 
-    const double tau = configuration_.relaxationTimeSeconds;
-    const double ratio = timeStepSeconds / tau;
-    const double decay = std::exp(-ratio);
-    const double oneMinusDecay = -std::expm1(-ratio);
+    if (!timeStepCacheValid_ || timeStepSeconds != cachedTimeStepSeconds_) {
+        const double ratio =
+            timeStepSeconds / configuration_.relaxationTimeSeconds;
+        cachedDecay_ = std::exp(-ratio);
+        cachedOneMinusDecay_ = -std::expm1(-ratio);
+        cachedRampWeight_ = ratio < 1.0e-4
+            ? ratio * (0.5 + ratio * (-1.0 / 6.0 +
+                ratio * (1.0 / 24.0 - ratio / 120.0)))
+            : 1.0 - cachedOneMinusDecay_ / ratio;
+        cachedTimeStepSeconds_ = timeStepSeconds;
+        timeStepCacheValid_ = true;
+    }
+
     const double g0 = compressionPower(normalizedCompressionStart);
     const double g1 = compressionPower(normalizedCompressionEnd);
-    const double rampWeight = ratio < 1.0e-4
-        ? ratio * (0.5 + ratio * (-1.0 / 6.0 +
-            ratio * (1.0 / 24.0 - ratio / 120.0)))
-        : 1.0 - oneMinusDecay / ratio;
     const double newState =
-        decay * memoryState_ +
-        oneMinusDecay * g0 +
-        rampWeight * (g1 - g0);
+        cachedDecay_ * memoryState_ +
+        cachedOneMinusDecay_ * g0 +
+        cachedRampWeight_ * (g1 - g0);
 
-    if (!std::isfinite(decay) || !std::isfinite(oneMinusDecay) ||
+    if (!std::isfinite(cachedDecay_) ||
+        !std::isfinite(cachedOneMinusDecay_) ||
         !std::isfinite(g0) || !std::isfinite(g1) ||
-        !std::isfinite(rampWeight) || !nonNegativeFinite(newState)) {
+        !std::isfinite(cachedRampWeight_) ||
+        !nonNegativeFinite(newState)) {
         return StulovFeltError::NumericalFailure;
     }
 
@@ -143,10 +179,17 @@ bool StulovFeltModel::isFinite() const noexcept {
 
 double StulovFeltModel::compressionPower(
     double normalizedCompression) const noexcept {
-    if (normalizedCompression == 0.0) {
-        return 0.0;
+    if (compressionPowerCacheValid_ &&
+        normalizedCompression == cachedCompression_) {
+        return cachedCompressionPower_;
     }
-    return std::pow(normalizedCompression, configuration_.compressionExponent);
+
+    cachedCompression_ = normalizedCompression;
+    cachedCompressionPower_ = normalizedCompression == 0.0
+        ? 0.0
+        : std::pow(normalizedCompression, configuration_.compressionExponent);
+    compressionPowerCacheValid_ = true;
+    return cachedCompressionPower_;
 }
 
 double StulovFeltModel::calculateFreeEnergyPerNormalizedUnit(

@@ -371,10 +371,12 @@ StringModalError StringModalModel::scaleState(double amplitudeScale) noexcept {
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
         displacementM_[index] *= amplitudeScale;
         velocityMPerSecond_[index] *= amplitudeScale;
+        if (!std::isfinite(displacementM_[index]) ||
+            !std::isfinite(velocityMPerSecond_[index])) {
+            return StringModalError::NumericalFailure;
+        }
     }
-    return isFinite()
-        ? StringModalError::None
-        : StringModalError::NumericalFailure;
+    return StringModalError::None;
 }
 
 void StringModalModel::reset() noexcept {
@@ -391,7 +393,9 @@ StringModalSample StringModalModel::processSample(
 
 StringModalSample StringModalModel::processSample(
     double appliedForceN,
-    double contactHalfWidthM) noexcept {
+    double contactHalfWidthM,
+    bool includeEnergyDiagnostics,
+    bool includeForcePointVelocity) noexcept {
     if (!prepared_) {
         return {StringModalError::InvalidPhysicalParameters};
     }
@@ -404,9 +408,6 @@ StringModalSample StringModalModel::processSample(
         return {StringModalError::InvalidContactWidth};
     }
 
-    // Spatial integration is nonlinear at string ends and remains scalar.
-    // Cache each projection once; the same values are also used for the
-    // post-transition force-point velocity observation.
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
         if (!calculateModalForceProjection(
                 index, contactHalfWidthM, forceProjection_[index])) {
@@ -435,7 +436,6 @@ StringModalSample StringModalModel::processSample(
         firstScalarMode = vectorModeCount;
     }
 
-    // Scalar fallback also handles the 1-3 mode tail without over-reading.
     for (std::size_t index = firstScalarMode;
          index < activeModeCount_;
          ++index) {
@@ -455,19 +455,24 @@ StringModalSample StringModalModel::processSample(
         const double velocity = velocityMPerSecond_[index];
         result.displacementM += observationShape_[index] * displacement;
         result.velocityMPerSecond += observationShape_[index] * velocity;
-        result.forcePointVelocityMPerSecond +=
-            forceProjection_[index] * velocity;
-        result.storedEnergyJ +=
-            0.5 * modalMassKg_ *
-            (velocity * velocity +
-             angularFrequencySquared_[index] * displacement * displacement);
+        if (includeForcePointVelocity) {
+            result.forcePointVelocityMPerSecond +=
+                forceProjection_[index] * velocity;
+        }
+        if (includeEnergyDiagnostics) {
+            result.storedEnergyJ +=
+                0.5 * modalMassKg_ *
+                (velocity * velocity +
+                 angularFrequencySquared_[index] * displacement * displacement);
+        }
     }
 
     if (!std::isfinite(result.displacementM) ||
         !std::isfinite(result.velocityMPerSecond) ||
-        !std::isfinite(result.forcePointVelocityMPerSecond) ||
-        !std::isfinite(result.storedEnergyJ) ||
-        result.storedEnergyJ < 0.0) {
+        (includeForcePointVelocity &&
+         !std::isfinite(result.forcePointVelocityMPerSecond)) ||
+        (includeEnergyDiagnostics &&
+         (!std::isfinite(result.storedEnergyJ) || result.storedEnergyJ < 0.0))) {
         reset();
         return {StringModalError::NumericalFailure};
     }

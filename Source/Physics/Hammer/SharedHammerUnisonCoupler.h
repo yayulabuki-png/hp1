@@ -35,6 +35,8 @@ struct SharedHammerSample final {
     double storedMechanicalEnergyJ{};
     double dissipatedEnergyJ{};
     double energyBalanceResidualJ{};
+    bool energyDiagnosticsAvailable{};
+    std::array<double, 3U> stringObservationVelocitiesMPerSecond{};
     std::array<double, 3U> stringContactForcesN{};
     std::array<double, 3U> stringContactHalfWidthsM{};
     std::size_t stringCount{};
@@ -66,7 +68,8 @@ public:
         double hammerCrownRadiusM,
         std::span<const double> compressionScalesM,
         std::span<physical_piano::physics::string::StringModalModel* const> strings,
-        std::span<const StulovFeltConfiguration> feltConfigurations) noexcept;
+        std::span<const StulovFeltConfiguration> feltConfigurations,
+        bool enableEnergyDiagnostics = true) noexcept;
 
     [[nodiscard]] SharedHammerError trigger(
         double initialHammerVelocityMPerSecond) noexcept;
@@ -105,6 +108,7 @@ private:
     double dissipatedEnergyJ_{};
     bool prepared_{};
     bool active_{};
+    bool energyDiagnosticsEnabled_{true};
 };
 
 } // namespace physical_piano::physics::hammer

@@ -457,6 +457,109 @@ void testOneHammerCouplesThreeIndependentStrings() {
     expect(coupler.isFinite(), "shared hammer and all felt states remain finite");
 }
 
+void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
+    using physical_piano::physics::hammer::SharedHammerError;
+    using physical_piano::physics::hammer::SharedHammerUnisonCoupler;
+
+    auto diagnosticFixture = makeThreeStringFixture();
+    auto runtimeFixture = makeThreeStringFixture();
+    diagnosticFixture.rebindPointers();
+    runtimeFixture.rebindPointers();
+    expect(diagnosticFixture.valid && runtimeFixture.valid,
+           "paired fixtures prepare for diagnostic-path equivalence");
+    if (!diagnosticFixture.valid || !runtimeFixture.valid) {
+        return;
+    }
+
+    const auto prepareCoupler = [](SharedHammerUnisonCoupler& coupler,
+                                   ThreeStringFixture& fixture,
+                                   bool diagnostics) {
+        return coupler.prepare(
+            0.010,
+            fixture.crownRadiusM,
+            std::span<const double>(
+                fixture.compressionScalesM.data(),
+                fixture.compressionScalesM.size()),
+            std::span<physical_piano::physics::string::StringModalModel* const>(
+                fixture.pointers.data(), fixture.pointers.size()),
+            std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
+                fixture.felt.data(), fixture.felt.size()),
+            diagnostics);
+    };
+
+    SharedHammerUnisonCoupler diagnosticCoupler;
+    SharedHammerUnisonCoupler runtimeCoupler;
+    expect(prepareCoupler(diagnosticCoupler, diagnosticFixture, true) ==
+               SharedHammerError::None,
+           "diagnostic hammer prepares");
+    expect(prepareCoupler(runtimeCoupler, runtimeFixture, false) ==
+               SharedHammerError::None,
+           "real-time hammer prepares with energy diagnostics disabled");
+    if (!diagnosticCoupler.isPrepared() || !runtimeCoupler.isPrepared()) {
+        return;
+    }
+
+    expect(diagnosticCoupler.trigger(0.15) == SharedHammerError::None &&
+               runtimeCoupler.trigger(0.15) == SharedHammerError::None,
+           "both hammer instances receive identical initial strikes");
+
+    for (int sampleIndex = 0;
+         sampleIndex < 1500 &&
+             diagnosticCoupler.isActive() && runtimeCoupler.isActive();
+         ++sampleIndex) {
+        const auto diagnostic = diagnosticCoupler.processSample();
+        const auto runtime = runtimeCoupler.processSample();
+        expect(static_cast<bool>(diagnostic) && static_cast<bool>(runtime),
+               "diagnostic and real-time paths both advance successfully");
+        if (!diagnostic || !runtime) {
+            break;
+        }
+
+        expectNear(runtime.hammerPositionM, diagnostic.hammerPositionM,
+                   1.0e-14,
+                   "disabling diagnostics preserves hammer position");
+        expectNear(runtime.hammerVelocityMPerSecond,
+                   diagnostic.hammerVelocityMPerSecond,
+                   1.0e-14,
+                   "disabling diagnostics preserves hammer velocity");
+        expectNear(runtime.totalContactForceN, diagnostic.totalContactForceN,
+                   std::max(1.0e-10, diagnostic.totalContactForceN * 1.0e-12),
+                   "disabling diagnostics preserves total contact force");
+        expect(runtime.activeContactCount == diagnostic.activeContactCount,
+               "disabling diagnostics preserves active contact count");
+        expect(!runtime.energyDiagnosticsAvailable,
+               "real-time samples explicitly mark energy diagnostics unavailable");
+        expect(diagnostic.energyDiagnosticsAvailable,
+               "diagnostic samples explicitly mark energy diagnostics available");
+        expect(runtime.storedMechanicalEnergyJ == 0.0 &&
+                   runtime.dissipatedEnergyJ == 0.0 &&
+                   runtime.energyBalanceResidualJ == 0.0,
+               "disabled diagnostic fields are left at their documented zero values");
+
+        for (std::size_t index = 0U; index < diagnostic.stringCount; ++index) {
+            expectNear(runtime.stringContactForcesN[index],
+                       diagnostic.stringContactForcesN[index],
+                       std::max(1.0e-10,
+                                diagnostic.stringContactForcesN[index] * 1.0e-12),
+                       "disabling diagnostics preserves per-string contact force");
+            expectNear(runtime.stringObservationVelocitiesMPerSecond[index],
+                       diagnostic.stringObservationVelocitiesMPerSecond[index],
+                       1.0e-14,
+                       "real-time result returns the same string observation velocity");
+            expectNear(
+                runtimeFixture.models[index].getObservationDisplacementM(),
+                diagnosticFixture.models[index].getObservationDisplacementM(),
+                1.0e-14,
+                "disabling diagnostics preserves string displacement");
+            expectNear(
+                runtimeFixture.models[index].getObservationVelocityMPerSecond(),
+                diagnosticFixture.models[index].getObservationVelocityMPerSecond(),
+                1.0e-14,
+                "disabling diagnostics preserves string velocity");
+        }
+    }
+}
+
 void testSharedHammerRejectsInvalidConfiguration() {
     using physical_piano::physics::hammer::SharedHammerError;
     using physical_piano::physics::hammer::SharedHammerUnisonCoupler;
@@ -538,6 +641,7 @@ int main() {
     testStulovForceAndDissipationRemainNonnegative();
     testStulovInvalidInputsAndMemoryReset();
     testOneHammerCouplesThreeIndependentStrings();
+    testRuntimePathSkipsDiagnosticsWithoutChangingDynamics();
     testSharedHammerRejectsInvalidConfiguration();
 
     if (failures != 0) {

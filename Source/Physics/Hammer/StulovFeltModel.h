@@ -46,7 +46,8 @@ public:
 
     // Evaluates F0 * max(0, u^p - epsilon*z) without changing memory state.
     [[nodiscard]] StulovFeltEvaluation evaluate(
-        double normalizedCompression) const noexcept;
+        double normalizedCompression,
+        bool includeEnergyDiagnostics = true) const noexcept;
 
     // Exact first-order-hold update for linearly varying g(u)=u^p.
     [[nodiscard]] StulovFeltError advance(
@@ -67,6 +68,14 @@ private:
 
     StulovFeltConfiguration configuration_{};
     double memoryState_{};
+    mutable double cachedCompression_{};
+    mutable double cachedCompressionPower_{};
+    mutable bool compressionPowerCacheValid_{};
+    double cachedTimeStepSeconds_{};
+    double cachedDecay_{};
+    double cachedOneMinusDecay_{};
+    double cachedRampWeight_{};
+    bool timeStepCacheValid_{};
     bool prepared_{};
 };
 

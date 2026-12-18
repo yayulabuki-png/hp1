@@ -170,7 +170,8 @@ PianoVoiceEngineError PianoVoiceEngine::noteOn(int midiNote, int velocity) noexc
         std::span<physics::string::StringModalModel* const>(
             voice->stringPointers.data(), voice->stringCount),
         std::span<const physics::hammer::StulovFeltConfiguration>(
-            voice->feltConfigurations.data(), voice->stringCount));
+            voice->feltConfigurations.data(), voice->stringCount),
+        false);
     if (hammerError != physics::hammer::SharedHammerError::None) {
         clearVoice(*voice);
         return PianoVoiceEngineError::HammerPreparationFailed;
@@ -220,24 +221,35 @@ double PianoVoiceEngine::processSample() noexcept {
     for (std::size_t voiceIndex = 0U; voiceIndex < activePolyphony_; ++voiceIndex) {
         auto& voice = storage_->voices[voiceIndex];
         if (!voice.active) continue;
+
+        double courseVelocity = 0.0;
         if (voice.hammer.isActive()) {
-            if (!voice.hammer.processSample()) {
+            const auto hammerSample = voice.hammer.processSample();
+            if (!hammerSample) {
                 clearVoice(voice);
                 continue;
+            }
+            for (std::size_t i = 0U; i < voice.stringCount; ++i) {
+                courseVelocity +=
+                    hammerSample.stringObservationVelocitiesMPerSecond[i];
             }
         } else {
             bool failed = false;
             for (std::size_t i = 0U; i < voice.stringCount; ++i) {
-                if (!voice.strings[i].processSample(0.0, 0.0)) {
+                const auto stringSample =
+                    voice.strings[i].processSample(0.0, 0.0, false, false);
+                if (!stringSample) {
                     failed = true;
                     break;
                 }
+                courseVelocity += stringSample.velocityMPerSecond;
             }
             if (failed) {
                 clearVoice(voice);
                 continue;
             }
         }
+
         if (voice.damperEngaged) {
             bool failed = false;
             for (std::size_t i = 0U; i < voice.stringCount; ++i) {
@@ -251,15 +263,14 @@ double PianoVoiceEngine::processSample() noexcept {
                 clearVoice(voice);
                 continue;
             }
+            courseVelocity *= damperAmplitudePerSample_;
             ++voice.releaseSamples;
             if (voice.releaseSamples >= maximumReleaseSamples_) {
                 clearVoice(voice);
                 continue;
             }
         }
-        double courseVelocity = 0.0;
-        for (std::size_t i = 0U; i < voice.stringCount; ++i)
-            courseVelocity += voice.strings[i].getObservationVelocityMPerSecond();
+
         courseVelocity /= static_cast<double>(voice.stringCount);
         if (!std::isfinite(courseVelocity)) {
             clearVoice(voice);

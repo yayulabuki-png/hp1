@@ -81,7 +81,9 @@ public:
     // the state transition uses an aligned AVX2 kernel when supported.
     [[nodiscard]] StringModalSample processSample(
         double appliedForceN,
-        double contactHalfWidthM) noexcept;
+        double contactHalfWidthM,
+        bool includeEnergyDiagnostics = true,
+        bool includeForcePointVelocity = true) noexcept;
 
     [[nodiscard]] std::size_t getActiveModeCount() const noexcept;
     [[nodiscard]] double getSampleRateHz() const noexcept;
