@@ -709,6 +709,31 @@ bool StringModalModel::copyStateFrom(
     return true;
 }
 
+bool StringModalModel::copyStateFromKnownEquivalent(
+    const StringModalModel& source) noexcept {
+    if (this == &source) {
+        return prepared_;
+    }
+    // The expensive coefficient-array identity check is performed once
+    // when the shared hammer enables the equivalent-course fast path.
+    // Prepared coefficients are immutable for the lifetime of that path.
+    if (!prepared_ || !source.prepared_ ||
+        activeModeCount_ != source.activeModeCount_ ||
+        sampleRateHz_ != source.sampleRateHz_ ||
+        modalMassKg_ != source.modalMassKg_ ||
+        speakingLengthM_ != source.speakingLengthM_ ||
+        forcePositionM_ != source.forcePositionM_ ||
+        avx2Enabled_ != source.avx2Enabled_ ||
+        fmaEnabled_ != source.fmaEnabled_) {
+        return false;
+    }
+    displacementM_ = source.displacementM_;
+    velocityMPerSecond_ = source.velocityMPerSecond_;
+    observationDisplacementM_ = source.observationDisplacementM_;
+    observationVelocityMPerSecond_ = source.observationVelocityMPerSecond_;
+    return true;
+}
+
 bool StringModalModel::isPrepared() const noexcept {
     return prepared_;
 }
