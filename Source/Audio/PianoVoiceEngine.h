@@ -5,11 +5,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 namespace physical_piano::audio {
 enum class PianoVoiceEngineError {
     None = 0, InvalidSampleRate, InvalidModeCount, ReferenceDataUnavailable,
     UnsupportedStringCount, StringModelPreparationFailed, HammerPreparationFailed,
-    InvalidMidiNote, InvalidVelocity, EngineNotPrepared
+    InvalidMidiNote, InvalidVelocity, EngineNotPrepared, StorageAllocationFailed
 };
 class PianoVoiceEngine final {
 public:
@@ -58,11 +59,16 @@ private:
         bool keyDown{};
         bool damperEngaged{};
     };
+    struct Storage final {
+        std::array<NoteTemplate, calibration::PianoScale::keyCount> noteTemplates{};
+        std::array<Voice, maximumPolyphony> voices{};
+    };
     [[nodiscard]] Voice* acquireVoice() noexcept;
     void clearVoice(Voice& voice) noexcept;
     void beginDamperRelease(Voice& voice) noexcept;
-    std::array<NoteTemplate, calibration::PianoScale::keyCount> noteTemplates_{};
-    std::array<Voice, maximumPolyphony> voices_{};
+    // Multi-megabyte fixed banks are allocated once in prepare(), never in the
+    // audio callback. noteOn/processSample only access this preallocated block.
+    std::unique_ptr<Storage> storage_{};
     double sampleRateHz_{};
     double damperAmplitudePerSample_{};
     std::size_t requestedModeCount_{};

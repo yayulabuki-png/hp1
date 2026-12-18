@@ -6,7 +6,9 @@ The JUCE processor consumes MIDI note-on, note-off, and sustain-pedal
 (CC64) events at their sample offsets. A fixed 32-slot voice pool manages
 repeated notes, sustain, release, and oldest-voice stealing. Each key's
 reference model is prepared outside the audio callback; note-on copies the
-prepared modal states into a voice slot. The callback performs no dynamic
+prepared modal states into a voice slot. The large 88-key template bank and
+fixed 32-slot voice pool are allocated together once by prepare(), so their
+storage does not live on the caller's stack. The callback performs no dynamic
 allocation and does not build modal lookup tables.
 
 All 88 note templates use the bundled reference profiles. Per-course strings

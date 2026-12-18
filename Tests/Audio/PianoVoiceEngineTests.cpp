@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+static_assert(sizeof(physical_piano::audio::PianoVoiceEngine) <= 256U,
+              "large fixed banks must be stored in prepare-time heap storage");
 namespace {
 int failures = 0;
 void expect(bool ok, const char* message) {
