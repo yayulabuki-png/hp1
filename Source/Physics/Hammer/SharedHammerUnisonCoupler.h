@@ -94,6 +94,7 @@ private:
     double hammerVelocityMPerSecond_{};
     double initialHammerKineticEnergyJ_{};
     double initialStringEnergyJ_{};
+    double initialFeltEnergyJ_{};
     double dissipatedEnergyJ_{};
     bool prepared_{};
     bool active_{};
