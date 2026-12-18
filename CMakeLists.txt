@@ -18,6 +18,7 @@ if(MSVC)
 endif()
 
 add_library(PhysicalPianoCore STATIC
+    Source/Audio/PianoVoiceEngine.cpp
     Source/Calibration/PianoScale.cpp
     Source/Physics/String/StringPhysicalParameters.cpp
     Source/Physics/String/InharmonicityModel.cpp

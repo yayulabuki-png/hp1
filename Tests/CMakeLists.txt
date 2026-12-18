@@ -85,3 +85,14 @@ if(MSVC)
     target_compile_options(PhysicalPianoStringModalTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
     target_compile_options(PhysicalPianoHammerInteractionTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()
+
+
+add_executable(PhysicalPianoVoiceEngineTests
+    Audio/PianoVoiceEngineTests.cpp
+)
+target_link_libraries(PhysicalPianoVoiceEngineTests PRIVATE PhysicalPianoCore)
+target_compile_features(PhysicalPianoVoiceEngineTests PRIVATE cxx_std_20)
+add_test(NAME PhysicalPiano.VoiceEngine COMMAND PhysicalPianoVoiceEngineTests)
+if(MSVC)
+    target_compile_options(PhysicalPianoVoiceEngineTests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+endif()

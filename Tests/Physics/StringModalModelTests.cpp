@@ -479,6 +479,38 @@ void testBensaLossPriorAppliesOnlyToPlainStrings() {
            "the Estonia reference contains 25 wound bass note records");
 }
 
+
+void testModalStateScalingForDamperSurrogate() {
+    using physical_piano::physics::string::StringModalError;
+    using physical_piano::physics::string::StringModalModel;
+    using physical_piano::physics::string::StringPhysicalParameters;
+    const auto* c4 = physical_piano::calibration::PianoScale::findEstoniaByMidiNote(60);
+    expect(c4 != nullptr, "C4 row exists for modal scaling");
+    if (c4 == nullptr) return;
+    const auto parameters = StringPhysicalParameters::fromNominalCourseRecord(*c4, 0U);
+    expect(parameters.has_value(), "C4 parameters exist for modal scaling");
+    if (!parameters) return;
+    StringModalModel model;
+    auto configuration = makeConfiguration(48000.0);
+    expect(model.prepare(*parameters, configuration) == StringModalError::None,
+           "modal model prepares for damper state scaling");
+    for (int i = 0; i < 200; ++i)
+        expect(static_cast<bool>(model.processSample(100.0)),
+               "modal model accepts excitation before scaling");
+    const double before = model.getStoredEnergyJ();
+    expect(before > 0.0, "modal energy is positive before scaling");
+    expect(model.scaleState(0.5) == StringModalError::None,
+           "bounded modal multiplier is accepted");
+    expectNear(model.getStoredEnergyJ(), before * 0.25,
+               std::max(1.0e-20, before * 1.0e-12),
+               "halving modal displacement and velocity quarters energy");
+    expect(model.scaleState(-0.1) == StringModalError::InvalidStateScale,
+           "negative state multiplier is rejected");
+    expect(model.scaleState(1.1) == StringModalError::InvalidStateScale,
+           "state multiplier above unity is rejected");
+    expect(model.isFinite(), "invalid scaling does not corrupt modal state");
+}
+
 void testInvalidConfigurationAndForceAreRejected() {
     using physical_piano::physics::string::StringModalError;
     using physical_piano::physics::string::StringModalModel;
@@ -534,6 +566,7 @@ int main() {
     testAll88KeyReferenceProfileCanBePrepared();
     testFiniteWidthModalProjectionAndEndClipping();
     testBensaLossPriorAppliesOnlyToPlainStrings();
+    testModalStateScalingForDamperSurrogate();
     testInvalidConfigurationAndForceAreRejected();
 
     if (failures != 0) {

@@ -1,107 +1,98 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
-
+#include <algorithm>
+#include <array>
 PhysicalPianoAudioProcessor::PhysicalPianoAudioProcessor()
     : juce::AudioProcessor(BusesProperties()
-          .withOutput("Output", juce::AudioChannelSet::stereo(), true)) {
-}
-
-const juce::String PhysicalPianoAudioProcessor::getName() const {
-    return JucePlugin_Name;
-}
-
-bool PhysicalPianoAudioProcessor::acceptsMidi() const {
-    return true;
-}
-
-bool PhysicalPianoAudioProcessor::producesMidi() const {
-    return false;
-}
-
-bool PhysicalPianoAudioProcessor::isMidiEffect() const {
-    return false;
-}
-
-double PhysicalPianoAudioProcessor::getTailLengthSeconds() const {
-    return 0.0;
-}
-
-int PhysicalPianoAudioProcessor::getNumPrograms() {
-    return 1;
-}
-
-int PhysicalPianoAudioProcessor::getCurrentProgram() {
-    return 0;
-}
-
-void PhysicalPianoAudioProcessor::setCurrentProgram(int index) {
-    juce::ignoreUnused(index);
-}
-
+          .withOutput("Output", juce::AudioChannelSet::stereo(), true)) {}
+const juce::String PhysicalPianoAudioProcessor::getName() const { return JucePlugin_Name; }
+bool PhysicalPianoAudioProcessor::acceptsMidi() const { return true; }
+bool PhysicalPianoAudioProcessor::producesMidi() const { return false; }
+bool PhysicalPianoAudioProcessor::isMidiEffect() const { return false; }
+double PhysicalPianoAudioProcessor::getTailLengthSeconds() const { return 0.75; }
+int PhysicalPianoAudioProcessor::getNumPrograms() { return 1; }
+int PhysicalPianoAudioProcessor::getCurrentProgram() { return 0; }
+void PhysicalPianoAudioProcessor::setCurrentProgram(int index) { juce::ignoreUnused(index); }
 const juce::String PhysicalPianoAudioProcessor::getProgramName(int index) {
-    juce::ignoreUnused(index);
-    return "Default";
+    juce::ignoreUnused(index); return "Default";
 }
-
-void PhysicalPianoAudioProcessor::changeProgramName(int index,
-                                                      const juce::String& newName) {
+void PhysicalPianoAudioProcessor::changeProgramName(int index, const juce::String& newName) {
     juce::ignoreUnused(index, newName);
 }
-
-void PhysicalPianoAudioProcessor::prepareToPlay(double sampleRate,
-                                                 int maximumExpectedSamplesPerBlock) {
-    preparedSampleRateHz_ = sampleRate;
-    preparedMaximumBlockSize_ = maximumExpectedSamplesPerBlock;
+void PhysicalPianoAudioProcessor::prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) {
+    preparedSampleRateHz_ = 0.0;
+    preparedMaximumBlockSize_ = 0;
+    voiceEngine_.reset();
+    const auto error = voiceEngine_.prepare(
+        sampleRate, physical_piano::audio::PianoVoiceEngine::defaultModeCount);
+    if (error == physical_piano::audio::PianoVoiceEngineError::None) {
+        preparedSampleRateHz_ = sampleRate;
+        preparedMaximumBlockSize_ = maximumExpectedSamplesPerBlock;
+    }
 }
-
 void PhysicalPianoAudioProcessor::releaseResources() {
+    voiceEngine_.reset();
     preparedSampleRateHz_ = 0.0;
     preparedMaximumBlockSize_ = 0;
 }
-
-bool PhysicalPianoAudioProcessor::isBusesLayoutSupported(
-    const BusesLayout& layouts) const {
-    const auto outputChannels = layouts.getMainOutputChannelSet();
-    return outputChannels == juce::AudioChannelSet::mono()
-        || outputChannels == juce::AudioChannelSet::stereo();
+bool PhysicalPianoAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+    const auto channels = layouts.getMainOutputChannelSet();
+    return channels == juce::AudioChannelSet::mono() || channels == juce::AudioChannelSet::stereo();
 }
-
-void PhysicalPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
-                                                juce::MidiBuffer& midiMessages) {
+template <typename SampleType>
+void PhysicalPianoAudioProcessor::processBlockImpl(
+    juce::AudioBuffer<SampleType>& buffer, juce::MidiBuffer& midiMessages) {
     juce::ScopedNoDenormals noDenormals;
-    juce::ignoreUnused(midiMessages, preparedSampleRateHz_, preparedMaximumBlockSize_);
     buffer.clear();
+    if (!voiceEngine_.isPrepared()) return;
+    const int sampleCount = buffer.getNumSamples();
+    const int channelCount = std::min(buffer.getNumChannels(), 2);
+    std::array<SampleType*, 2U> channels{};
+    for (int ch = 0; ch < channelCount; ++ch)
+        channels[static_cast<std::size_t>(ch)] = buffer.getWritePointer(ch);
+    const auto renderRange = [&](int first, int last) noexcept {
+        for (int i = first; i < last; ++i) {
+            const auto value = static_cast<SampleType>(voiceEngine_.processSample());
+            for (int ch = 0; ch < channelCount; ++ch)
+                channels[static_cast<std::size_t>(ch)][i] = value;
+        }
+    };
+    int renderedUntil = 0;
+    for (const auto metadata : midiMessages) {
+        const int eventSample = std::clamp(
+            static_cast<int>(metadata.samplePosition), renderedUntil, sampleCount);
+        renderRange(renderedUntil, eventSample);
+        renderedUntil = eventSample;
+        const auto& message = metadata.getMessage();
+        if (message.isNoteOn()) {
+            static_cast<void>(voiceEngine_.noteOn(message.getNoteNumber(), message.getVelocity()));
+        } else if (message.isNoteOff()) {
+            voiceEngine_.noteOff(message.getNoteNumber());
+        } else if (message.isController() && message.getControllerNumber() == 64) {
+            voiceEngine_.setSustainPedal(message.getControllerValue() >= 64);
+        }
+    }
+    renderRange(renderedUntil, sampleCount);
 }
-
-void PhysicalPianoAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
-                                                juce::MidiBuffer& midiMessages) {
-    juce::ScopedNoDenormals noDenormals;
-    juce::ignoreUnused(midiMessages, preparedSampleRateHz_, preparedMaximumBlockSize_);
-    buffer.clear();
+void PhysicalPianoAudioProcessor::processBlock(
+    juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+    processBlockImpl(buffer, midiMessages);
 }
-
-bool PhysicalPianoAudioProcessor::supportsDoublePrecisionProcessing() const {
-    return true;
+void PhysicalPianoAudioProcessor::processBlock(
+    juce::AudioBuffer<double>& buffer, juce::MidiBuffer& midiMessages) {
+    processBlockImpl(buffer, midiMessages);
 }
-
-bool PhysicalPianoAudioProcessor::hasEditor() const {
-    return true;
-}
-
+bool PhysicalPianoAudioProcessor::supportsDoublePrecisionProcessing() const { return true; }
+bool PhysicalPianoAudioProcessor::hasEditor() const { return true; }
 juce::AudioProcessorEditor* PhysicalPianoAudioProcessor::createEditor() {
     return new PhysicalPianoAudioProcessorEditor(*this);
 }
-
-void PhysicalPianoAudioProcessor::getStateInformation(
-    juce::MemoryBlock& destinationData) {
+void PhysicalPianoAudioProcessor::getStateInformation(juce::MemoryBlock& destinationData) {
     destinationData.reset();
 }
-
-void PhysicalPianoAudioProcessor::setStateInformation(const void* data,
-                                                       int sizeInBytes) {
+void PhysicalPianoAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     juce::ignoreUnused(data, sizeInBytes);
 }
-
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
     return new PhysicalPianoAudioProcessor();
 }

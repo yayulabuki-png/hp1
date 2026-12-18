@@ -308,6 +308,18 @@ StringModalError StringModalModel::prepare(
     return StringModalError::None;
 }
 
+
+StringModalError StringModalModel::scaleState(double amplitudeScale) noexcept {
+    if (!prepared_) return StringModalError::InvalidPhysicalParameters;
+    if (!nonNegativeFinite(amplitudeScale) || amplitudeScale > 1.0)
+        return StringModalError::InvalidStateScale;
+    for (std::size_t index = 0U; index < activeModeCount_; ++index) {
+        modes_[index].displacementM *= amplitudeScale;
+        modes_[index].velocityMPerSecond *= amplitudeScale;
+    }
+    return isFinite() ? StringModalError::None : StringModalError::NumericalFailure;
+}
+
 void StringModalModel::reset() noexcept {
     for (std::size_t index = 0U; index < activeModeCount_; ++index) {
         modes_[index].displacementM = 0.0;

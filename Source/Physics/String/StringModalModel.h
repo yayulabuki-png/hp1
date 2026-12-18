@@ -17,6 +17,7 @@ enum class StringModalError {
     UnsupportedLossProfileForConstruction,
     InvalidPosition,
     InvalidContactWidth,
+    InvalidStateScale,
     NoModesBelowNyquist,
     NonFiniteForce,
     NumericalFailure
@@ -66,6 +67,9 @@ public:
         const StringModalConfiguration& configuration) noexcept;
 
     void reset() noexcept;
+
+    // Bounded modal-state scaling used by the provisional damper surrogate.
+    [[nodiscard]] StringModalError scaleState(double amplitudeScale) noexcept;
 
     // Point-force compatibility path.
     [[nodiscard]] StringModalSample processSample(double appliedForceN) noexcept;
