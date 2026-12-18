@@ -31,7 +31,7 @@ jobs:
 
       - name: Configure CMake and fetch JUCE
         shell: pwsh
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DPHYSICAL_PIANO_BUILD_PLUGIN=ON -DPHYSICAL_PIANO_BUILD_TESTS=ON
+        run: cmake -S . -B build -G "Visual Studio 18 2026" -A x64 -DPHYSICAL_PIANO_BUILD_PLUGIN=ON -DPHYSICAL_PIANO_BUILD_TESTS=ON
 
       - name: Build Standalone, VST3, core library, and tests
         shell: pwsh
