@@ -91,10 +91,16 @@ SharedHammerError SharedHammerUnisonCoupler::trigger(
     initialHammerKineticEnergyJ_ =
         0.5 * hammerMassKg_ *
         initialHammerVelocityMPerSecond * initialHammerVelocityMPerSecond;
-    if (!std::isfinite(initialHammerKineticEnergyJ_)) {
+    initialStringEnergyJ_ = 0.0;
+    for (std::size_t index = 0U; index < stringCount_; ++index) {
+        initialStringEnergyJ_ += strings_[index]->getStoredEnergyJ();
+    }
+    if (!std::isfinite(initialHammerKineticEnergyJ_) ||
+        !nonNegativeFinite(initialStringEnergyJ_)) {
         hammerPositionM_ = 0.0;
         hammerVelocityMPerSecond_ = 0.0;
         initialHammerKineticEnergyJ_ = 0.0;
+        initialStringEnergyJ_ = 0.0;
         return SharedHammerError::NumericalFailure;
     }
 
@@ -115,6 +121,7 @@ void SharedHammerUnisonCoupler::reset() noexcept {
     hammerPositionM_ = 0.0;
     hammerVelocityMPerSecond_ = 0.0;
     initialHammerKineticEnergyJ_ = 0.0;
+    initialStringEnergyJ_ = 0.0;
     dissipatedEnergyJ_ = 0.0;
     prepared_ = false;
     active_ = false;
@@ -242,7 +249,7 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
     result.storedMechanicalEnergyJ = calculateStoredMechanicalEnergyJ();
     result.dissipatedEnergyJ = dissipatedEnergyJ_;
     result.energyBalanceResidualJ =
-        initialHammerKineticEnergyJ_ -
+        initialHammerKineticEnergyJ_ + initialStringEnergyJ_ -
         (result.storedMechanicalEnergyJ + dissipatedEnergyJ_);
     result.stringCount = stringCount_;
     result.activeContactCount = activeContacts;
