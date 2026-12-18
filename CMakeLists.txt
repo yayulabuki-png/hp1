@@ -88,6 +88,7 @@ if(PHYSICAL_PIANO_BUILD_PLUGIN)
         PUBLIC
             JUCE_WEB_BROWSER=0
             JUCE_USE_CURL=0
+            JUCE_VST3_CAN_REPLACE_VST2=0
     )
 
     target_link_libraries(PhysicalPiano
