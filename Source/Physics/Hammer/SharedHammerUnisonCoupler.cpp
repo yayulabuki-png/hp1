@@ -134,7 +134,7 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
     // duplicates with identical felt/contact parameters may share one
     // modal transition. Any measured detuning or differing setup falls
     // back to the independent-string implementation.
-    equivalentStringFastPath_ = !energyDiagnosticsEnabled_ && stringCount_ > 1U;
+    equivalentStringFastPath_ = !enableEnergyDiagnostics && stringCount_ > 1U;
     const auto sameFeltConfiguration = [](
         const StulovFeltConfiguration& left,
         const StulovFeltConfiguration& right) noexcept {
