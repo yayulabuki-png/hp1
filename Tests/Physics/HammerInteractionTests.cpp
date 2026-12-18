@@ -1,0 +1,337 @@
+#include "../../Source/Calibration/PianoScale.h"
+#include "../../Source/Physics/Hammer/SharedHammerUnisonCoupler.h"
+#include "../../Source/Physics/Hammer/StulovFeltModel.h"
+#include "../../Source/Physics/String/StringModalModel.h"
+#include "../../Source/Physics/String/StringPhysicalParameters.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <span>
+
+namespace {
+
+int failures = 0;
+
+void expect(bool condition, const char* message) {
+    if (!condition) {
+        ++failures;
+        std::cerr << "FAIL: " << message << '\n';
+    }
+}
+
+void expectNear(double actual, double expected, double tolerance,
+                const char* message) {
+    expect(std::isfinite(actual) && std::abs(actual - expected) <= tolerance,
+           message);
+}
+
+[[nodiscard]] physical_piano::physics::hammer::StulovFeltConfiguration
+makeFeltConfiguration() {
+    return {6000.0, 3.12, 0.003, 0.25};
+}
+
+void testStulovConstantCompressionMemoryRelaxation() {
+    using physical_piano::physics::hammer::StulovFeltModel;
+
+    StulovFeltModel felt;
+    const auto configuration = makeFeltConfiguration();
+    expect(felt.prepare(configuration) ==
+               physical_piano::physics::hammer::StulovFeltError::None,
+           "Stulov felt configuration prepares");
+
+    constexpr double compression = 0.4;
+    constexpr double timeStep = 0.0001;
+    constexpr int steps = 1000;
+    for (int index = 0; index < steps; ++index) {
+        expect(felt.advance(compression, compression, timeStep) ==
+                   physical_piano::physics::hammer::StulovFeltError::None,
+               "constant-compression FOH update succeeds");
+    }
+
+    const double target = std::pow(compression, configuration.compressionExponent);
+    const double expected = target *
+        (1.0 - std::exp(-steps * timeStep /
+                        configuration.relaxationTimeSeconds));
+    expectNear(felt.getMemoryState(), expected, 2.0e-13,
+               "constant compression approaches the exact first-order memory response");
+    expect(felt.isFinite(), "constant-compression felt memory remains finite");
+}
+
+void testStulovFirstOrderHoldRampUpdate() {
+    using physical_piano::physics::hammer::StulovFeltModel;
+
+    StulovFeltModel felt;
+    const auto configuration = makeFeltConfiguration();
+    expect(felt.prepare(configuration) ==
+               physical_piano::physics::hammer::StulovFeltError::None,
+           "Stulov felt prepares for FOH ramp test");
+
+    constexpr double u0 = 0.1;
+    constexpr double u1 = 0.2;
+    constexpr double h = 0.001;
+    const double ratio = h / configuration.relaxationTimeSeconds;
+    const double decay = std::exp(-ratio);
+    const double g0 = std::pow(u0, configuration.compressionExponent);
+    const double g1 = std::pow(u1, configuration.compressionExponent);
+    const double expected =
+        (1.0 - decay) * g0 +
+        (1.0 - (1.0 - decay) / ratio) * (g1 - g0);
+
+    expect(felt.advance(u0, u1, h) ==
+               physical_piano::physics::hammer::StulovFeltError::None,
+           "FOH ramp update succeeds");
+    expectNear(felt.getMemoryState(), expected, 2.0e-15,
+               "FOH ramp update matches the analytical memory equation");
+}
+
+void testStulovForceAndDissipationRemainNonnegative() {
+    using physical_piano::physics::hammer::StulovFeltModel;
+
+    StulovFeltModel felt;
+    expect(felt.prepare(makeFeltConfiguration()) ==
+               physical_piano::physics::hammer::StulovFeltError::None,
+           "Stulov felt prepares for passivity test");
+
+    constexpr std::array<double, 8U> compressionPath{
+        0.0, 0.05, 0.1, 0.2, 0.4, 0.7, 0.3, 0.0
+    };
+
+    for (std::size_t index = 0U; index + 1U < compressionPath.size(); ++index) {
+        const auto evaluation = felt.evaluate(compressionPath[index]);
+        expect(static_cast<bool>(evaluation),
+               "Stulov force and energy evaluation succeeds");
+        if (evaluation) {
+            expect(evaluation.contactForceN >= 0.0,
+                   "unilateral contact force never becomes tensile");
+            expect(evaluation.dissipationRatePerNormalizedUnitW >= 0.0,
+                   "Stulov dissipation rate is nonnegative");
+            expect(evaluation.storedFreeEnergyPerNormalizedUnit >= 0.0,
+                   "candidate felt free energy remains nonnegative");
+        }
+        expect(felt.advance(compressionPath[index],
+                            compressionPath[index + 1U],
+                            0.0002) ==
+                   physical_piano::physics::hammer::StulovFeltError::None,
+               "compression path advances felt memory");
+    }
+
+    const auto separated = felt.evaluate(0.0);
+    expect(static_cast<bool>(separated), "separated felt state evaluates");
+    if (separated) {
+        expectNear(separated.contactForceN, 0.0, 0.0,
+                   "open contact carries no tensile force");
+    }
+}
+
+void testStulovInvalidInputsAndMemoryReset() {
+    using physical_piano::physics::hammer::StulovFeltError;
+    using physical_piano::physics::hammer::StulovFeltModel;
+
+    StulovFeltModel felt;
+    auto configuration = makeFeltConfiguration();
+    configuration.relaxationTimeSeconds = 0.0;
+    expect(felt.prepare(configuration) == StulovFeltError::InvalidRelaxationTime,
+           "zero relaxation time is rejected");
+
+    configuration = makeFeltConfiguration();
+    expect(felt.prepare(configuration) == StulovFeltError::None,
+           "valid felt configuration is accepted after invalid configuration");
+    expect(felt.advance(0.2, 0.4, 0.001) == StulovFeltError::None,
+           "felt memory can be excited");
+    expect(felt.getMemoryState() > 0.0, "felt memory state becomes positive");
+    felt.resetState();
+    expectNear(felt.getMemoryState(), 0.0, 0.0,
+               "memory-only reset retains model configuration and clears z");
+    expect(felt.isPrepared(), "memory-only reset leaves model prepared");
+
+    expect(felt.advance(-0.1, 0.1, 0.001) == StulovFeltError::InvalidCompression,
+           "negative normalized compression is rejected");
+    expect(felt.advance(0.1, 0.1, 0.0) == StulovFeltError::InvalidTimeStep,
+           "zero time step is rejected");
+    expect(felt.isFinite(), "invalid input does not poison felt memory");
+}
+
+struct ThreeStringFixture final {
+    std::array<physical_piano::physics::string::StringModalModel, 3U> models{};
+    std::array<physical_piano::physics::string::StringModalModel*, 3U> pointers{};
+    std::array<physical_piano::physics::hammer::StulovFeltConfiguration, 3U> felt{};
+    bool valid{};
+};
+
+[[nodiscard]] ThreeStringFixture makeThreeStringFixture() {
+    using physical_piano::calibration::PianoScale;
+    using physical_piano::physics::string::StringModalConfiguration;
+    using physical_piano::physics::string::StringPhysicalParameters;
+
+    ThreeStringFixture fixture;
+    const auto* c4 = PianoScale::findEstoniaByMidiNote(60);
+    if (c4 == nullptr || c4->stringsPerNote != 3U) {
+        return fixture;
+    }
+
+    const double strikePositionRatio =
+        c4->hammerStrikeDistanceFromNearEndM / c4->speakingLengthM;
+    for (std::size_t index = 0U; index < fixture.models.size(); ++index) {
+        const auto parameters =
+            StringPhysicalParameters::fromNominalCourseRecord(
+                *c4, static_cast<std::uint8_t>(index));
+        if (!parameters.has_value()) {
+            return fixture;
+        }
+
+        const StringModalConfiguration configuration{
+            48000.0,
+            32U,
+            0.000306,
+            0.8,
+            1.0e-5,
+            strikePositionRatio,
+            strikePositionRatio
+        };
+        const auto error = fixture.models[index].prepare(*parameters, configuration);
+        if (error != physical_piano::physics::string::StringModalError::None) {
+            return fixture;
+        }
+
+        fixture.pointers[index] = &fixture.models[index];
+        fixture.felt[index] = makeFeltConfiguration();
+    }
+
+    fixture.valid = true;
+    return fixture;
+}
+
+void testOneHammerCouplesThreeIndependentStrings() {
+    using physical_piano::physics::hammer::SharedHammerError;
+    using physical_piano::physics::hammer::SharedHammerUnisonCoupler;
+
+    auto fixture = makeThreeStringFixture();
+    expect(fixture.valid, "C4 three-string modal fixture prepares");
+    if (!fixture.valid) {
+        return;
+    }
+
+    SharedHammerUnisonCoupler coupler;
+    expect(coupler.prepare(0.010, 0.001,
+                           std::span<physical_piano::physics::string::StringModalModel* const>(
+                               fixture.pointers.data(), fixture.pointers.size()),
+                           std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
+                               fixture.felt.data(), fixture.felt.size())) ==
+               SharedHammerError::None,
+           "one shared hammer prepares against three independently modelled strings");
+    expect(coupler.getStringCount() == 3U,
+           "unison course retains three separate string states");
+    expect(coupler.trigger(0.15) == SharedHammerError::None,
+           "one hammer strike starts the shared hammer state");
+
+    bool observedContact = false;
+    bool observedThreeWayForce = false;
+    physical_piano::physics::hammer::SharedHammerSample sample;
+
+    for (int index = 0; index < 1200; ++index) {
+        sample = coupler.processSample();
+        expect(static_cast<bool>(sample),
+               "shared hammer/string sample advances without numerical failure");
+        if (!sample) {
+            break;
+        }
+
+        const double forceSum =
+            sample.stringContactForcesN[0] +
+            sample.stringContactForcesN[1] +
+            sample.stringContactForcesN[2];
+        expectNear(sample.totalContactForceN, forceSum,
+                   std::max(1.0e-12, forceSum * 1.0e-12),
+                   "shared hammer reaction equals sum of individual string contact forces");
+        expectNear(sample.hammerAccelerationMPerSecondSquared,
+                   -sample.totalContactForceN / 0.010,
+                   std::max(1.0e-10,
+                            std::abs(sample.hammerAccelerationMPerSecondSquared) * 1.0e-12),
+                   "one hammer mass receives the total unison contact reaction");
+
+        if (sample.activeContactCount > 0U) {
+            observedContact = true;
+        }
+        if (sample.activeContactCount == 3U) {
+            observedThreeWayForce = true;
+        }
+
+        expect(std::isfinite(sample.storedMechanicalEnergyJ) &&
+                   sample.storedMechanicalEnergyJ >= 0.0,
+               "coupled mechanical and felt stored energy remains finite");
+        expect(std::isfinite(sample.energyBalanceResidualJ),
+               "discrete energy-balance residual remains finite");
+        expect(sample.dissipatedEnergyJ >= 0.0,
+               "accumulated felt dissipation remains nonnegative");
+    }
+
+    expect(observedContact, "hammer makes contact with the string course");
+    expect(observedThreeWayForce,
+           "the shared hammer transmits contact force to all three unison strings");
+    for (const auto& stringModel : fixture.models) {
+        expect(stringModel.getStoredEnergyJ() > 0.0,
+               "each independent unison string receives vibrational energy");
+        expect(stringModel.isFinite(),
+               "each unison string remains numerically finite");
+    }
+    expect(coupler.isFinite(), "shared hammer and all felt states remain finite");
+}
+
+void testSharedHammerRejectsInvalidConfiguration() {
+    using physical_piano::physics::hammer::SharedHammerError;
+    using physical_piano::physics::hammer::SharedHammerUnisonCoupler;
+
+    auto fixture = makeThreeStringFixture();
+    expect(fixture.valid, "fixture prepares for invalid coupler tests");
+    if (!fixture.valid) {
+        return;
+    }
+
+    SharedHammerUnisonCoupler coupler;
+    const auto stringSpan =
+        std::span<physical_piano::physics::string::StringModalModel* const>(
+            fixture.pointers.data(), fixture.pointers.size());
+    const auto feltSpan =
+        std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
+            fixture.felt.data(), fixture.felt.size());
+
+    expect(coupler.prepare(0.0, 0.001, stringSpan, feltSpan) ==
+               SharedHammerError::InvalidHammerMass,
+           "zero hammer mass is rejected");
+    expect(coupler.prepare(0.01, 0.0, stringSpan, feltSpan) ==
+               SharedHammerError::InvalidCompressionScale,
+           "zero compression scale is rejected");
+    expect(coupler.prepare(0.01, 0.001, stringSpan.first(2U), feltSpan) ==
+               SharedHammerError::InvalidStringCount,
+           "mismatched unison and felt counts are rejected");
+
+    expect(coupler.prepare(0.01, 0.001, stringSpan, feltSpan) ==
+               SharedHammerError::None,
+           "valid shared hammer configuration succeeds after invalid inputs");
+    expect(coupler.trigger(0.0) == SharedHammerError::InvalidInitialVelocity,
+           "zero initial hammer velocity is rejected");
+    expect(!coupler.isActive(),
+           "invalid hammer trigger does not activate the coupler");
+}
+
+} // namespace
+
+int main() {
+    testStulovConstantCompressionMemoryRelaxation();
+    testStulovFirstOrderHoldRampUpdate();
+    testStulovForceAndDissipationRemainNonnegative();
+    testStulovInvalidInputsAndMemoryReset();
+    testOneHammerCouplesThreeIndependentStrings();
+    testSharedHammerRejectsInvalidConfiguration();
+
+    if (failures != 0) {
+        std::cerr << failures << " hammer interaction test(s) failed.\n";
+        return 1;
+    }
+
+    std::cout << "All hammer interaction tests passed.\n";
+    return 0;
+}
