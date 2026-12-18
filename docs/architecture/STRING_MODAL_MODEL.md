@@ -4,7 +4,7 @@
 
 `StringModalModel` is the first time-domain string-resonator implementation in the physical piano engine. It is a finite, FP64 modal realization of the simply supported stiff-string reference model. It is not yet the final bridge-terminated piano string, and its output must not be described as a completed bridge/soundboard coupling model.
 
-The real-time sample path uses fixed-size storage for at most 64 modes. Configuration, modal frequency calculation, mode-shape evaluation, and coefficient preparation happen in `prepare()`, outside the audio callback. `processSample()` performs no dynamic allocation, mutex operation, or trigonometric coefficient setup.
+The real-time sample path uses fixed-size storage for at most 64 modes. Configuration, modal frequency calculation, mode-shape evaluation, damping-regime selection, and exact one-sample transition coefficient calculation happen in `prepare()`, outside the audio callback. `processSample()` performs no dynamic allocation, mutex operation, trigonometric function, or exponential function.
 
 ## Governing equations
 
@@ -51,7 +51,7 @@ The caller supplies `B`, `sigma_0`, and `sigma_1`; they are not silently inferre
 
 ## Sample update
 
-The input force is treated as constant during one sample. Each damped modal oscillator is advanced with its exact state transition for that piecewise-constant force. Separate underdamped, critically damped, and overdamped branches are implemented. This avoids an explicit-Euler stability restriction for the linear modal update.
+The input force is treated as constant during one sample. Each damped modal oscillator is advanced with its exact state transition for that piecewise-constant force. Underdamped, critically damped, and overdamped transition coefficients are calculated once in `prepare()`. The audio sample path only uses the precomputed coefficients and FP64 multiply-add operations.
 
 The force location and observation location are interior normalized string coordinates. The returned observation is displacement and velocity at the configured interior observation point; force-point velocity is also returned for later power and interaction accounting.
 
