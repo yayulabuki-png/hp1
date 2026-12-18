@@ -1,0 +1,75 @@
+# String Modal Model
+
+## Scope
+
+`StringModalModel` is the first time-domain string-resonator implementation in the physical piano engine. It is a finite, FP64 modal realization of the simply supported stiff-string reference model. It is not yet the final bridge-terminated piano string, and its output must not be described as a completed bridge/soundboard coupling model.
+
+The real-time sample path uses fixed-size storage for at most 64 modes. Configuration, modal frequency calculation, mode-shape evaluation, and coefficient preparation happen in `prepare()`, outside the audio callback. `processSample()` performs no dynamic allocation, mutex operation, or trigonometric coefficient setup.
+
+## Governing equations
+
+For a string of speaking length `L`, tension `T`, and linear density `mu`, the ideal flexible-string fundamental is
+
+```text
+f_flex = (1 / (2 L)) sqrt(T / mu)
+```
+
+The simply supported stiff-string modal frequencies use the configured inharmonicity coefficient `B`:
+
+```text
+f_n = n f_flex sqrt(1 + B n^2)
+omega_n = 2 pi f_n
+k_n = n pi / L
+```
+
+The continuous transverse displacement is represented as
+
+```text
+y(x,t) = sum_n q_n(t) sin(n pi x / L)
+```
+
+For this sine basis, each generalized modal mass is
+
+```text
+M_n = mu L / 2
+```
+
+The point-force modal equation is
+
+```text
+M_n [q_ddot_n + 2 sigma_n q_dot_n + omega_n^2 q_n]
+    = F(t) sin(n pi x_force / L)
+```
+
+Frequency-dependent modal damping is
+
+```text
+sigma_n = sigma_0 + sigma_1 k_n^2
+```
+
+The caller supplies `B`, `sigma_0`, and `sigma_1`; they are not silently inferred from an unrelated piano profile. `sigma_0` is in s^-1 and `sigma_1` is in m^2/s.
+
+## Sample update
+
+The input force is treated as constant during one sample. Each damped modal oscillator is advanced with its exact state transition for that piecewise-constant force. Separate underdamped, critically damped, and overdamped branches are implemented. This avoids an explicit-Euler stability restriction for the linear modal update.
+
+The force location and observation location are interior normalized string coordinates. The returned observation is displacement and velocity at the configured interior observation point; force-point velocity is also returned for later power and interaction accounting.
+
+A mode is omitted when its frequency reaches 0.45 times the configured sample rate. This is an alias guard for the discrete-time realization, not a change to the continuous physical equation.
+
+## Calibration provenance
+
+The 88-key Estonia Parlour scale supplies nominal speaking length, per-string tension, and linear density. Anthony Willey's 88-note average inharmonicity data is a separate reference profile. Tests intentionally exercise a cross-source reference scenario to prove that every key can be configured; this does not assert that the two data sources describe the same physical piano.
+
+Wound-string effective bending rigidity is not inferred from the outer winding diameter. The modal model accepts an explicit `B` coefficient and does not claim that this coefficient has been measured from the Estonia strings.
+
+Damping test values in unit tests are numerical fixtures only. They are not approved measured piano calibration values.
+
+## Current limitations
+
+- The current basis is the simply supported sine basis.
+- The observation point is not a moving bridge boundary.
+- Reciprocal string/bridge mobility and soundboard coupling are not implemented here.
+- Hammer felt hysteresis, finite hammer crown contact, longitudinal string motion, dampers, and unison-course shared hammer interaction remain separate modules.
+- The linear modal state transition is suitable for the current linear string resonator; nonlinear hammer/string contact must be coupled in a later energy-accounted interaction layer.
+- Passing the modal unit tests is not the research audit's final acoustic listening acceptance.
