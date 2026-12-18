@@ -44,6 +44,13 @@ HammerCrownError HammerCrownModel::radiusForMidiNote(
         return HammerCrownError::InvalidMidiNote;
     }
 
+    for (const auto& anchor : anchors) {
+        if (midiNote == anchor.midiNote) {
+            radiusM = anchor.radiusM;
+            return HammerCrownError::None;
+        }
+    }
+
     if (midiNote <= anchors.front().midiNote) {
         radiusM = anchors.front().radiusM;
         return HammerCrownError::None;
