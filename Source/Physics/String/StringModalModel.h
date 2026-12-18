@@ -49,8 +49,8 @@ public:
 
     StringModalModel() = default;
 
-    // Call outside the audio callback. All coefficients are precomputed here;
-    // processSample performs no allocation, locking, or trigonometric setup.
+    // Call outside the audio callback. Frequencies, shapes, damping, and
+    // exact one-sample transition coefficients are precomputed here.
     [[nodiscard]] StringModalError prepare(
         const StringPhysicalParameters& physicalParameters,
         const StringModalConfiguration& configuration) noexcept;
@@ -61,6 +61,7 @@ public:
     // Advances one sample with a point force held constant over this sample.
     // The observation point is interior to the ideal simply-supported string;
     // this is not yet a moving-bridge or soundboard coupling solution.
+    // No allocation, locking, trigonometric functions, or exponentials occur here.
     [[nodiscard]] StringModalSample processSample(double appliedForceN) noexcept;
 
     [[nodiscard]] std::size_t getActiveModeCount() const noexcept;
@@ -77,6 +78,8 @@ private:
         double velocityMPerSecond{};
         double angularFrequencySquared{};
         double dampingPerSecond{};
+        double transitionCosine{};
+        double transitionSineOverFrequency{};
         double forceShape{};
         double observationShape{};
         double frequencyHz{};
@@ -85,8 +88,7 @@ private:
     [[nodiscard]] static bool advanceModeExactly(
         ModeState& mode,
         double modalMassKg,
-        double appliedModalForceN,
-        double timeStepSeconds) noexcept;
+        double appliedModalForceN) noexcept;
 
     [[nodiscard]] double calculateStoredEnergyJ() const noexcept;
 
@@ -94,8 +96,6 @@ private:
     std::size_t activeModeCount_{};
     double sampleRateHz_{};
     double modalMassKg_{};
-    double forcePositionRatio_{};
-    double observationPositionRatio_{};
     bool prepared_{};
 };
 
