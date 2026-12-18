@@ -100,6 +100,10 @@ public:
         const StringModalModel& other) const noexcept;
     // Copies dynamic modal state only; prepared coefficients must match exactly.
     [[nodiscard]] bool copyStateFrom(const StringModalModel& source) noexcept;
+    // Hot-path copy for a pair whose full coefficients were already
+    // compared by hasSamePreparedConfigurationAndState() at prepare time.
+    [[nodiscard]] bool copyStateFromKnownEquivalent(
+        const StringModalModel& source) noexcept;
     [[nodiscard]] bool isPrepared() const noexcept;
     [[nodiscard]] bool isFinite() const noexcept;
     [[nodiscard]] bool usesAvx2Kernel() const noexcept;
