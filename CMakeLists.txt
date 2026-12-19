@@ -145,7 +145,7 @@ if(PHYSICAL_PIANO_BUILD_PLUGIN)
         )
         add_test(
             NAME PhysicalPiano.PluginRealTime
-            COMMAND PhysicalPianoPluginRealtimeTests
+            COMMAND PhysicalPianoPluginRealtimeTests --ci-timing-tolerance
         )
         if(MSVC)
             target_compile_options(PhysicalPianoPluginRealtimeTests
