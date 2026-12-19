@@ -54,7 +54,8 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
     std::span<const float> compressionScalesM,
     std::span<physical_piano::physics::string::StringModalModel* const> strings,
     std::span<const StulovFeltConfiguration> feltConfigurations,
-    bool enableEnergyDiagnostics) noexcept {
+    bool enableEnergyDiagnostics,
+    bool mirrorEquivalentStringStates) noexcept {
     reset();
 
     if (!positiveFinite(hammerMassKg)) {
@@ -158,6 +159,7 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
     prepared_ = true;
     active_ = false;
     energyDiagnosticsEnabled_ = enableEnergyDiagnostics;
+    mirrorEquivalentStringStates_ = mirrorEquivalentStringStates;
     return SharedHammerError::None;
 }
 
@@ -245,6 +247,7 @@ void SharedHammerUnisonCoupler::reset() noexcept {
     active_ = false;
     energyDiagnosticsEnabled_ = true;
     equivalentStringFastPath_ = false;
+    mirrorEquivalentStringStates_ = true;
 }
 
 SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
@@ -265,8 +268,22 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
 
     float totalForce = 0.0F;
     std::size_t activeContacts = 0U;
+    const bool collapsedEquivalentCourse =
+        equivalentStringFastPath_ && !mirrorEquivalentStringStates_;
 
     for (std::size_t index = 0U; index < stringCount_; ++index) {
+        if (collapsedEquivalentCourse && index > 0U) {
+            compressionStart[index] = compressionStart[0];
+            forceN[index] = forceN[0];
+            contactHalfWidthsM[index] = contactHalfWidthsM[0];
+            initialDissipationRate[index] = initialDissipationRate[0];
+            totalForce += forceN[0];
+            if (forceN[0] > 0.0F) {
+                ++activeContacts;
+            }
+            continue;
+        }
+
         const float stringDisplacement =
             strings_[index]->getObservationDisplacementM();
         if (!std::isfinite(stringDisplacement)) {
@@ -326,7 +343,8 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
             return {SharedHammerError::StringModelFailure};
         }
         for (std::size_t index = 1U; index < stringCount_; ++index) {
-            if (!strings_[index]->copyStateFromKnownEquivalent(*strings_[0])) {
+            if (mirrorEquivalentStringStates_ &&
+                !strings_[index]->copyStateFromKnownEquivalent(*strings_[0])) {
                 active_ = false;
                 return {SharedHammerError::StringModelFailure};
             }
@@ -364,6 +382,9 @@ SharedHammerSample SharedHammerUnisonCoupler::processSample() noexcept {
     float incrementalDissipation = 0.0F;
     float endFeltFreeEnergy = 0.0F;
     for (std::size_t index = 0U; index < stringCount_; ++index) {
+        if (collapsedEquivalentCourse && index > 0U) {
+            continue;
+        }
         const float compressionEnd = normalizedCompression(
             index, newHammerPosition, stringSamples[index].displacementM);
         if (!nonNegativeFinite(compressionEnd)) {
@@ -532,6 +553,19 @@ float SharedHammerUnisonCoupler::normalizedCompression(
 float SharedHammerUnisonCoupler::calculateStoredMechanicalEnergyJ() const noexcept {
     float energy = 0.5F * hammerMassKg_ *
         hammerVelocityMPerSecond_ * hammerVelocityMPerSecond_;
+
+    if (equivalentStringFastPath_) {
+        const float compression = normalizedCompression(
+            0U, hammerPositionM_,
+            strings_[0]->getObservationDisplacementM());
+        const auto feltEnergy = feltModels_[0].evaluate(compression);
+        if (!feltEnergy) {
+            return std::numeric_limits<float>::quiet_NaN();
+        }
+        const float representativeEnergy = strings_[0]->getStoredEnergyJ() +
+            feltEnergy.storedFreeEnergyPerNormalizedUnit * compressionScalesM_[0];
+        return energy + static_cast<float>(stringCount_) * representativeEnergy;
+    }
 
     for (std::size_t index = 0U; index < stringCount_; ++index) {
         energy += strings_[index]->getStoredEnergyJ();
