@@ -179,28 +179,20 @@ PianoVoiceEngineError PianoVoiceEngine::noteOn(int midiNote, int velocity) noexc
         return PianoVoiceEngineError::ReferenceDataUnavailable;
     auto* voice = acquireVoice();
     if (voice == nullptr) return PianoVoiceEngineError::HammerPreparationFailed;
-    // The prepared note templates are immutable and retain zero modal state.
-    // Copying a template therefore gives this voice a clean initial state.
-    // The hammer's prepare() resets its previous contact/felt state itself, so
-    // clearing the old voice and resetting every copied modal array here would
-    // only repeat work on the real-time MIDI event path.
+    // Each NoteTemplate owns a fully validated, immutable hammer prototype.
+    // Clone its pre-prepared string models, then rebind the prototype's string
+    // pointers to this voice. The expensive felt/configuration validation and
+    // exact-unison comparison therefore happen once in prepare(), not for
+    // every MIDI note-on.
     voice->stringCount = noteTemplate.stringCount;
-    voice->feltConfigurations = noteTemplate.feltConfigurations;
-    voice->compressionScalesM = noteTemplate.compressionScalesM;
     for (std::size_t i = 0U; i < voice->stringCount; ++i) {
         voice->strings[i] = noteTemplate.strings[i];
         voice->stringPointers[i] = &voice->strings[i];
     }
-    const auto hammerError = voice->hammer.prepare(
-        prototypeHammerMassKg, noteTemplate.crownRadiusM,
-        std::span<const float>(voice->compressionScalesM.data(), voice->stringCount),
-        std::span<physics::string::StringModalModel* const>(
-            voice->stringPointers.data(), voice->stringCount),
-        std::span<const physics::hammer::StulovFeltConfiguration>(
-            voice->feltConfigurations.data(), voice->stringCount),
-        false,
-        false);
-    if (hammerError != physics::hammer::SharedHammerError::None) {
+    voice->hammer = noteTemplate.hammerPrototype;
+    if (!voice->hammer.rebindEquivalentStrings(
+            std::span<physics::string::StringModalModel* const>(
+                voice->stringPointers.data(), voice->stringCount))) {
         clearVoice(*voice);
         return PianoVoiceEngineError::HammerPreparationFailed;
     }
