@@ -22,20 +22,10 @@ PhysicalPianoAudioProcessorEditor::PhysicalPianoAudioProcessorEditor(
     sampleRateLabel_.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(sampleRateLabel_);
 
-    polyphonyLabel_.setText("POLYPHONY", juce::dontSendNotification);
+    polyphonyLabel_.setText("POLYPHONY: 64 VOICES (FIXED)", juce::dontSendNotification);
     polyphonyLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffffc080));
-    polyphonyLabel_.setJustificationType(juce::Justification::centredRight);
+    polyphonyLabel_.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(polyphonyLabel_);
-
-    polyphonySelector_.addItem("64 voices", 1);
-    polyphonySelector_.addItem("128 voices", 2);
-    polyphonySelector_.setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff29211a));
-    polyphonySelector_.setColour(juce::ComboBox::textColourId, juce::Colour(0xffffc080));
-    polyphonySelector_.setColour(juce::ComboBox::outlineColourId, juce::Colour(0xff9b5a22));
-    addAndMakeVisible(polyphonySelector_);
-    polyphonyAttachment_ =
-        std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-            processor.getParameters(), "polyphony", polyphonySelector_);
 
     outputBitsLabel_.setText("OUTPUT RESOLUTION", juce::dontSendNotification);
     outputBitsLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffffc080));
@@ -68,9 +58,7 @@ void PhysicalPianoAudioProcessorEditor::resized() {
     sampleRateLabel_.setBounds(area.removeFromTop(34));
     auto controls = area.removeFromTop(44);
     controls.reduce(16, 0);
-    polyphonyLabel_.setBounds(controls.removeFromLeft(150));
-    controls.removeFromLeft(8);
-    polyphonySelector_.setBounds(controls.removeFromLeft(150).reduced(0, 5));
+    polyphonyLabel_.setBounds(controls.removeFromLeft(260));
     controls.removeFromLeft(16);
     outputBitsLabel_.setBounds(controls.removeFromLeft(170));
     controls.removeFromLeft(8);
