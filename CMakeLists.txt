@@ -125,4 +125,28 @@ if(PHYSICAL_PIANO_BUILD_PLUGIN)
     )
 
     juce_generate_juce_header(PhysicalPiano)
+
+    if(PHYSICAL_PIANO_BUILD_TESTS)
+        add_executable(PhysicalPianoPluginRealtimeTests
+            Tests/Plugin/PluginProcessorRealtimeTests.cpp
+        )
+        target_include_directories(PhysicalPianoPluginRealtimeTests
+            PRIVATE
+                ${CMAKE_CURRENT_BINARY_DIR}/PhysicalPiano_artefacts/JuceLibraryCode
+        )
+        target_compile_features(PhysicalPianoPluginRealtimeTests PRIVATE cxx_std_20)
+        target_link_libraries(PhysicalPianoPluginRealtimeTests
+            PRIVATE
+                PhysicalPiano
+        )
+        add_test(
+            NAME PhysicalPiano.PluginRealTime
+            COMMAND PhysicalPianoPluginRealtimeTests
+        )
+        if(MSVC)
+            target_compile_options(PhysicalPianoPluginRealtimeTests
+                PRIVATE /W4 /permissive- /Zc:__cplusplus
+            )
+        endif()
+    endif()
 endif()
