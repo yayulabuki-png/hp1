@@ -287,6 +287,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     testFullProcessorCallback(ciTimingTolerance);
+    testVirtualKeyboardMidiQueue();
     if (failures != 0) {
         std::cerr << failures << " plugin real-time test(s) failed.\n";
         return 1;
