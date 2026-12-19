@@ -52,6 +52,8 @@ jobs:
           name: PhysicalPiano-Windows-x64-Release
           path: |
             build/PhysicalPiano_artefacts/Release/**
+            build/Release/**
+            build/Tests/Release/**
             build/Testing/Temporary/LastTest.log
           if-no-files-found: warn
           retention-days: 14
