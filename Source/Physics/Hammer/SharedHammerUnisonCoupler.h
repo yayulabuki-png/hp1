@@ -75,6 +75,13 @@ public:
         bool enableEnergyDiagnostics = true,
         bool mirrorEquivalentStringStates = true) noexcept;
 
+    // Rebind a pre-prepared note-template coupler to exact prepared copies of
+    // its template strings. The caller owns the clone relationship; this path
+    // validates count/rate/mode layout but deliberately skips the cold full
+    // coefficient-equivalence scan already performed during prepare().
+    [[nodiscard]] bool rebindEquivalentStrings(
+        std::span<physical_piano::physics::string::StringModalModel* const> strings) noexcept;
+
     [[nodiscard]] SharedHammerError trigger(
         float initialHammerVelocityMPerSecond) noexcept;
     void reset() noexcept;
