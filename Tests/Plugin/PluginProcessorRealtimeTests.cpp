@@ -112,31 +112,38 @@ void testFullProcessorCallback() {
     constexpr std::array<std::size_t, 1U> polyphonies{64U};
 
     for (const auto polyphony : polyphonies) {
-        PhysicalPianoAudioProcessor processor;
-        auto* polyphonyParameter = processor.getParameters().getParameter("polyphony");
-        auto* outputBitsParameter = processor.getParameters().getParameter("outputBits");
-        expect(polyphonyParameter == nullptr,
-               "polyphony is fixed and not exposed as an automatable host parameter");
-        expect(outputBitsParameter != nullptr,
-               "plugin retains the output-resolution parameter");
-        if (outputBitsParameter == nullptr) continue;
-
-        outputBitsParameter->setValueNotifyingHost(1.0F);
-        processor.prepareToPlay(sampleRateHz, 1024);
-        expect(std::abs(processor.getPreparedSampleRateHz() - sampleRateHz) < 0.5,
-               "plugin prepares the requested host sample rate");
-
         for (const int blockSize : blockSizes) {
+            // Use a fresh processor for each block size so the note-on timing
+            // measures filling 64 preallocated free slots, not an accidental
+            // 64-voice steal/retrigger sequence left by the preceding case.
+            PhysicalPianoAudioProcessor processor;
+            auto* polyphonyParameter = processor.getParameters().getParameter("polyphony");
+            auto* outputBitsParameter = processor.getParameters().getParameter("outputBits");
+            expect(polyphonyParameter == nullptr,
+                   "polyphony is fixed and not exposed as an automatable host parameter");
+            expect(outputBitsParameter != nullptr,
+                   "plugin retains the output-resolution parameter");
+            if (outputBitsParameter == nullptr) continue;
+
+            outputBitsParameter->setValueNotifyingHost(1.0F);
+            processor.prepareToPlay(sampleRateHz, 1024);
+            expect(std::abs(processor.getPreparedSampleRateHz() - sampleRateHz) < 0.5,
+                   "plugin prepares the requested host sample rate");
+
             juce::AudioBuffer<float> buffer(2, blockSize);
             juce::MidiBuffer midi;
-            const auto noteOn = juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(96));
             for (std::size_t voice = 0U; voice < polyphony; ++voice) {
+                const int midiNote = 21 + static_cast<int>(voice);
+                const auto noteOn = juce::MidiMessage::noteOn(
+                    1, midiNote, static_cast<juce::uint8>(96));
                 expect(midi.addEvent(noteOn, 0),
                        "MIDI note-on event is stored before entering the callback");
             }
 
+            const double budgetUs =
+                static_cast<double>(blockSize) * 1.0e6 / sampleRateHz;
             // Include the complete first callback, including MIDI parsing and
-            // noteOn voice acquisition, in the allocation and time check.
+            // 64 distinct-key note starts, in the allocation and deadline check.
             allocationCount.store(0U, std::memory_order_relaxed);
             trackAllocations.store(true, std::memory_order_release);
             const auto noteStart = std::chrono::steady_clock::now();
@@ -146,8 +153,11 @@ void testFullProcessorCallback() {
             const auto noteAllocations = allocationCount.load(std::memory_order_relaxed);
             const double noteBlockUs =
                 std::chrono::duration<double, std::micro>(noteFinish - noteStart).count();
+            const double noteBudgetPct = 100.0 * noteBlockUs / budgetUs;
             expect(noteAllocations == 0U,
                    "full processBlock callback performs zero allocations with MIDI note-ons");
+            expect(noteBudgetPct <= 100.0,
+                   "full processBlock callback with 64 note-ons stays within the audio deadline");
 
             midi.clear();
             processor.processBlock(buffer, midi); // warm-up, outside measurement
@@ -178,8 +188,6 @@ void testFullProcessorCallback() {
             std::sort(sortedTimesUs.begin(), sortedTimesUs.end());
             const double medianUs = sortedTimesUs[repetitions / 2U];
             const double maximumUs = sortedTimesUs.back();
-            const double budgetUs =
-                static_cast<double>(blockSize) * 1.0e6 / sampleRateHz;
             const double medianBudgetPct = 100.0 * medianUs / budgetUs;
             const double maximumBudgetPct = 100.0 * maximumUs / budgetUs;
             const bool allocationsFree = callbackAllocations == 0U;
@@ -194,6 +202,7 @@ void testFullProcessorCallback() {
             std::cout << "PLUGIN_RT_LOAD polyphony=" << polyphony
                       << " block=" << blockSize
                       << " note_on_block_us=" << noteBlockUs
+                      << " note_on_budget_pct=" << noteBudgetPct
                       << " median_block_us=" << medianUs
                       << " median_budget_pct=" << medianBudgetPct
                       << " max_block_us=" << maximumUs
@@ -201,8 +210,8 @@ void testFullProcessorCallback() {
                       << " note_on_allocations=" << noteAllocations
                       << " callback_allocations=" << callbackAllocations
                       << '\n';
+            processor.releaseResources();
         }
-        processor.releaseResources();
     }
 }
 } // namespace
