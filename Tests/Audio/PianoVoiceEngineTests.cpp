@@ -57,36 +57,44 @@ void testSustainPedalAndRepeatedNotes() {
     for (int i = 0; i < 40000; ++i) static_cast<void>(engine.processSample());
     expect(engine.getActiveVoiceCount() == 0U, "pedal-up damps all released notes");
 }
-void testSelectablePolyphonyAndVoiceStealing() {
+void testFixed64PolyphonyAndVoiceStealing() {
     using namespace physical_piano::audio;
-    for (const auto capacity : PianoVoiceEngine::polyphonyOptions) {
-        PianoVoiceEngine engine;
-        expect(engine.prepare(96000.0, 8U, capacity) == PianoVoiceEngineError::None,
-               "voice engine prepares at each supported polyphony");
-        expect(engine.getPolyphony() == capacity,
-               "selected polyphony is retained");
-        for (std::size_t voice = 0U; voice < capacity; ++voice)
-            expect(engine.noteOn(60, 90) == PianoVoiceEngineError::None,
-                   "repeated MIDI notes fill the selected fixed pool");
-        expect(engine.getActiveVoiceCount() == capacity,
-               "active voice count reaches selected capacity");
-        expect(engine.noteOn(61, 100) == PianoVoiceEngineError::None,
-               "additional note steals the oldest voice");
-        expect(engine.getActiveVoiceCount() == capacity,
-               "voice stealing never exceeds selected capacity");
-        for (int sample = 0; sample < 128; ++sample)
-            expect(std::isfinite(engine.processSample()),
-                   "selected polyphony produces finite samples under load");
-        expect(engine.isFinite(), "all active voices remain finite under load");
-        expect(engine.setPolyphony(64U), "capacity can be reduced at a block boundary");
-        expect(engine.getPolyphony() == 64U,
-               "reduced capacity is active immediately");
-        expect(engine.getActiveVoiceCount() <= 64U,
-               "voices above a reduced capacity are retired");
-        expect(!engine.setPolyphony(96U),
-               "unsupported intermediate capacities are rejected");
-    }
+    static_assert(PianoVoiceEngine::maximumPolyphony == 64U);
+    static_assert(PianoVoiceEngine::defaultPolyphony == 64U);
+    static_assert(PianoVoiceEngine::polyphonyOptions.size() == 1U);
+    static_assert(PianoVoiceEngine::polyphonyOptions[0] == 64U);
+
+    PianoVoiceEngine engine;
+    expect(engine.prepare(96000.0, 8U, 64U) == PianoVoiceEngineError::None,
+           "voice engine prepares at fixed 64-voice polyphony");
+    expect(engine.getPolyphony() == 64U,
+           "engine retains the fixed 64-voice capacity");
+    for (std::size_t voice = 0U; voice < 64U; ++voice)
+        expect(engine.noteOn(60, 90) == PianoVoiceEngineError::None,
+               "repeated MIDI notes fill the fixed 64-slot pool");
+    expect(engine.getActiveVoiceCount() == 64U,
+           "active voice count reaches the fixed capacity");
+    expect(engine.noteOn(61, 100) == PianoVoiceEngineError::None,
+           "additional note steals the oldest voice");
+    expect(engine.getActiveVoiceCount() == 64U,
+           "voice stealing never exceeds 64 voices");
+    for (int sample = 0; sample < 128; ++sample)
+        expect(std::isfinite(engine.processSample()),
+               "fixed polyphony produces finite samples under load");
+    expect(engine.isFinite(), "all active voices remain finite under load");
+    expect(engine.setPolyphony(64U), "fixed 64-voice setting remains accepted");
+    expect(engine.getPolyphony() == 64U, "capacity remains fixed at 64");
+    expect(!engine.setPolyphony(128U),
+           "attempt to raise capacity to 128 voices is rejected");
+    expect(!engine.setPolyphony(32U),
+           "attempt to lower capacity below 64 voices is rejected");
+
+    PianoVoiceEngine invalidPolyphonyEngine;
+    expect(invalidPolyphonyEngine.prepare(48000.0, 16U, 128U) ==
+               PianoVoiceEngineError::InvalidPolyphony,
+           "128-voice preparation is rejected");
 }
+
 void testInvalidMidiInputsAreRejected() {
     using namespace physical_piano::audio;
     PianoVoiceEngine engine;
@@ -118,7 +126,7 @@ int main() {
     testAll88TemplatesPrepareAndRemainFinite();
     testMidiNoteOnRendersAndNoteOffDamps();
     testSustainPedalAndRepeatedNotes();
-    testSelectablePolyphonyAndVoiceStealing();
+    testFixed64PolyphonyAndVoiceStealing();
     testInvalidMidiInputsAreRejected();
     if (failures != 0) {
         std::cerr << failures << " voice-engine test(s) failed.\n";
