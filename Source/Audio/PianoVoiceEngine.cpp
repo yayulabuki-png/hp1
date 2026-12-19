@@ -140,19 +140,8 @@ void PianoVoiceEngine::reset() noexcept {
     startOrderCounter_ = 0U;
 }
 bool PianoVoiceEngine::setPolyphony(std::size_t requestedPolyphony) noexcept {
-    if (!prepared_ || !storage_) return false;
-    bool valid = false;
-    for (const auto option : polyphonyOptions)
-        valid = valid || requestedPolyphony == option;
-    if (!valid) return false;
-    if (requestedPolyphony < activePolyphony_) {
-        // Hard ceiling: retire slots outside the selected capacity at this
-        // block boundary, so the next block cannot exceed the requested load.
-        for (std::size_t i = requestedPolyphony; i < activePolyphony_; ++i)
-            clearVoice(storage_->voices[i]);
-    }
-    activePolyphony_ = requestedPolyphony;
-    return true;
+    return prepared_ && requestedPolyphony == defaultPolyphony &&
+        activePolyphony_ == defaultPolyphony;
 }
 std::size_t PianoVoiceEngine::getPolyphony() const noexcept {
     return activePolyphony_;
