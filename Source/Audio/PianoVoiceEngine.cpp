@@ -108,6 +108,26 @@ PianoVoiceEngineError PianoVoiceEngine::prepare(double sampleRateHz,
             };
             noteTemplate.compressionScalesM[i] = static_cast<float>(feltProfile->stringDiameterM);
         }
+
+        std::array<physics::string::StringModalModel*, maximumStringsPerCourse>
+            templateStringPointers{};
+        for (std::size_t i = 0U; i < noteTemplate.stringCount; ++i) {
+            templateStringPointers[i] = &noteTemplate.strings[i];
+        }
+        const auto hammerError = noteTemplate.hammerPrototype.prepare(
+            prototypeHammerMassKg, noteTemplate.crownRadiusM,
+            std::span<const float>(noteTemplate.compressionScalesM.data(), noteTemplate.stringCount),
+            std::span<physics::string::StringModalModel* const>(
+                templateStringPointers.data(), noteTemplate.stringCount),
+            std::span<const physics::hammer::StulovFeltConfiguration>(
+                noteTemplate.feltConfigurations.data(), noteTemplate.stringCount),
+            false,
+            false);
+        if (hammerError != physics::hammer::SharedHammerError::None) {
+            clearTemplates();
+            return PianoVoiceEngineError::HammerPreparationFailed;
+        }
+
         noteTemplate.prepared = true;
         ++preparedNoteCount_;
     }
