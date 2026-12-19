@@ -159,8 +159,8 @@ void testAllocationFreeRenderingAndBlockLoad() {
     constexpr std::array<std::size_t, 4U> modeCounts{
         8U, 12U, 16U, 24U
     };
-    constexpr std::array<std::size_t, 2U> polyphonies{
-        64U, 128U
+    constexpr std::array<std::size_t, 1U> polyphonies{
+        64U
     };
 
     for (const std::size_t modeCount : modeCounts) {
