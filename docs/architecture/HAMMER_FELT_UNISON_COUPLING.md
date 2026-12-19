@@ -104,3 +104,15 @@ The headless test executable checks:
 - rejection of invalid masses, compression scales, velocities, duplicate string-state pointers, and felt parameters.
 
 Passing these tests is not the research audit's final acoustic listening acceptance.
+
+
+## Representative-only private voice path
+
+The piano voice engine may disable equivalent-string state mirroring once the
+coupler has proven exact prepared-state and felt equivalence. In that mode one
+representative modal model and felt memory are advanced per sample, while
+per-string contact force and observation outputs remain populated. The general
+coupler API retains mirroring by default; callers must explicitly opt in only
+when duplicate model state is private and the representative is authoritative.
+Energy diagnostics and non-equivalent courses continue through independent
+string processing.
