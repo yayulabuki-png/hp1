@@ -152,7 +152,7 @@ void testAllocationFreeRenderingAndBlockLoad() {
     constexpr double sampleRateHz = 48000.0;
     constexpr int midiNote = 60;
     constexpr int velocity = 96;
-    constexpr std::size_t repetitions = 2U;
+    constexpr std::size_t repetitions = 9U;
     constexpr std::array<std::size_t, 6U> blockSizes{
         32U, 64U, 128U, 256U, 512U, 1024U
     };
@@ -179,6 +179,15 @@ void testAllocationFreeRenderingAndBlockLoad() {
                 bool renderFinite = true;
                 bool notesAccepted = true;
 
+                // Warm the code/data path once outside allocation tracking;
+                // then discard the result before collecting repeated samples.
+                engine.reset();
+                for (std::size_t voice = 0U; voice < polyphony; ++voice) {
+                    (void)engine.noteOn(midiNote, velocity);
+                }
+                for (std::size_t sample = 0U; sample < blockSize; ++sample) {
+                    (void)engine.processSample();
+                }
                 engine.reset();
                 allocationCount.store(0U, std::memory_order_relaxed);
                 trackAllocations.store(true, std::memory_order_release);
@@ -213,11 +222,17 @@ void testAllocationFreeRenderingAndBlockLoad() {
                 const double averageBlockNs =
                     totalTimeNs / static_cast<double>(repetitions);
                 const double maximumBlockNs =
-                    std::max(blockTimesNs[0], blockTimesNs[1]);
+                    *std::max_element(blockTimesNs.begin(), blockTimesNs.end());
+                auto sortedBlockTimesNs = blockTimesNs;
+                std::sort(sortedBlockTimesNs.begin(), sortedBlockTimesNs.end());
+                const double medianBlockNs =
+                    sortedBlockTimesNs[repetitions / 2U];
                 const double blockBudgetNs =
                     static_cast<double>(blockSize) / sampleRateHz * 1.0e9;
                 const double maximumBudgetPercent =
                     100.0 * maximumBlockNs / blockBudgetNs;
+                const double medianBudgetPercent =
+                    100.0 * medianBlockNs / blockBudgetNs;
 
                 expect(notesAccepted,
                        "all voices can be started without exhausting the selected pool");
@@ -235,6 +250,8 @@ void testAllocationFreeRenderingAndBlockLoad() {
                     << " polyphony=" << polyphony
                     << " block=" << blockSize
                     << " avg_block_us=" << (averageBlockNs / 1000.0)
+                    << " median_block_us=" << (medianBlockNs / 1000.0)
+                    << " median_budget_pct=" << medianBudgetPercent
                     << " max_block_us=" << (maximumBlockNs / 1000.0)
                     << " max_budget_pct=" << maximumBudgetPercent
                     << " allocations=" << allocations
