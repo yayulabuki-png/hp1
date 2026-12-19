@@ -138,6 +138,10 @@ if(PHYSICAL_PIANO_BUILD_PLUGIN)
         target_link_libraries(PhysicalPianoPluginRealtimeTests
             PRIVATE
                 PhysicalPiano
+                juce::juce_audio_utils
+                juce::juce_dsp
+                juce::juce_recommended_config_flags
+                juce::juce_recommended_warning_flags
         )
         add_test(
             NAME PhysicalPiano.PluginRealTime
