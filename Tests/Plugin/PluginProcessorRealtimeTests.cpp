@@ -109,17 +109,18 @@ void testFullProcessorCallback() {
     constexpr double sampleRateHz = 48000.0;
     constexpr std::size_t repetitions = 9U;
     constexpr std::array<int, 6U> blockSizes{32, 64, 128, 256, 512, 1024};
-    constexpr std::array<std::size_t, 2U> polyphonies{64U, 128U};
+    constexpr std::array<std::size_t, 1U> polyphonies{64U};
 
     for (const auto polyphony : polyphonies) {
         PhysicalPianoAudioProcessor processor;
         auto* polyphonyParameter = processor.getParameters().getParameter("polyphony");
         auto* outputBitsParameter = processor.getParameters().getParameter("outputBits");
-        expect(polyphonyParameter != nullptr && outputBitsParameter != nullptr,
-               "plugin exposes polyphony and output-resolution parameters");
-        if (polyphonyParameter == nullptr || outputBitsParameter == nullptr) continue;
+        expect(polyphonyParameter == nullptr,
+               "polyphony is fixed and not exposed as an automatable host parameter");
+        expect(outputBitsParameter != nullptr,
+               "plugin retains the output-resolution parameter");
+        if (outputBitsParameter == nullptr) continue;
 
-        polyphonyParameter->setValueNotifyingHost(polyphony == 64U ? 0.0F : 1.0F);
         outputBitsParameter->setValueNotifyingHost(1.0F);
         processor.prepareToPlay(sampleRateHz, 1024);
         expect(std::abs(processor.getPreparedSampleRateHz() - sampleRateHz) < 0.5,
