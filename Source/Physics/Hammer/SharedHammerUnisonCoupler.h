@@ -63,6 +63,9 @@ public:
 
     // Finite-width path: every string has its own physical compression scale,
     // while the shared hammer has one key-dependent crown radius.
+    // mirrorEquivalentStringStates defaults to true for the public/general
+    // coupling contract. Set false only when the caller owns the models and
+    // treats string zero as authoritative after exact-equivalence is proven.
     [[nodiscard]] SharedHammerError prepare(
         float hammerMassKg,
         float hammerCrownRadiusM,
