@@ -4,7 +4,7 @@ This procedure measures the shipped fixed-64 configuration on the actual Windows
 
 ## What the tests measure
 
-`PhysicalPianoPluginRealtimeTests.exe` constructs the real JUCE processor and directly calls its `processBlock()` implementation at 48 kHz. For each block size (32, 64, 128, 256, 512, and 1024 samples), it prepares a fresh processor, sends 64 distinct MIDI note-ons in the first callback, checks that callback for zero allocations and a deadline pass, then measures nine sustained callbacks. It also checks that output samples remain finite.
+`PhysicalPianoPluginRealtimeTests.exe` constructs the real JUCE processor and directly calls its `processBlock()` implementation at 48 kHz. For each block size (32, 64, 128, 256, 512, and 1024 samples), it first warms the callback code path on a disposable processor. It then measures nine independent first callbacks, each starting 64 distinct MIDI notes into 64 free voice slots, tracking allocations and finite output. A separate processor is used to measure nine sustained callbacks with all 64 voices active. The default executable mode is strict and requires the maximum of the nine startup measurements and the maximum sustained callback to fit the block deadline.
 
 The test deadline is the audio block duration:
 
@@ -52,7 +52,9 @@ powercfg /getactivescheme | Out-File .\pc-spec.txt -Append
 
 ## Acceptance criteria and interpretation
 
-For every `PLUGIN_RT_LOAD` line, both `note_on_budget_pct` and `max_budget_pct` must be at or below 100, and both allocation counters must be 0. The executable returns a nonzero exit code when a measured gate fails.
+Run the executable without arguments for target-PC acceptance. Every `PLUGIN_RT_LOAD` line must report `note_on_median_budget_pct <= 100`, `note_on_max_budget_pct <= 100`, and `max_budget_pct <= 100`; both allocation counters must be 0. The strict mode returns a nonzero exit code if any of these gates fail.
+
+GitHub-hosted CTest invokes the same executable with `--ci-timing-tolerance` because shared runners can be descheduled. CI still requires the median of the nine 64-note startup callbacks to fit within 100% of the budget, no startup sample to exceed 150%, zero allocations, finite output, and the maximum sustained callback to fit within 100%. This CI-only tolerance is not used by the local PowerShell command above; do not use it for target-PC acceptance.
 
 The program invokes the processor directly with in-memory buffers. It does not open an audio device, model DAW scheduling, or include other plugins and system audio workloads. Passing this test demonstrates that the measured callback fits the computed block budget under the test conditions; it does not guarantee uninterrupted real-time behavior in every host or under arbitrary system load.
 
