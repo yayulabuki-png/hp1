@@ -58,6 +58,7 @@ private:
         std::array<physics::hammer::StulovFeltConfiguration, maximumStringsPerCourse> feltConfigurations{};
         std::array<float, maximumStringsPerCourse> compressionScalesM{};
         physics::hammer::StulovFeltPowerTable feltPowerTable{};
+        physics::hammer::SharedHammerUnisonCoupler hammerPrototype{};
         float crownRadiusM{};
         std::size_t stringCount{};
         bool prepared{};
