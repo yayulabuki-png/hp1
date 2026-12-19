@@ -13,11 +13,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: physical-piano-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows-x64:
     name: MSVC x64 Release
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 65
 
     steps:
       - name: Checkout source
@@ -39,7 +43,7 @@ jobs:
 
       - name: Run headless physical-model tests
         shell: pwsh
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build -C Release --output-on-failure --verbose
 
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
@@ -48,6 +52,8 @@ jobs:
           name: PhysicalPiano-Windows-x64-Release
           path: |
             build/PhysicalPiano_artefacts/Release/**
+            build/Release/**
+            build/Tests/Release/**
             build/Testing/Temporary/LastTest.log
           if-no-files-found: warn
           retention-days: 14
