@@ -159,13 +159,16 @@ PianoVoiceEngineError PianoVoiceEngine::noteOn(int midiNote, int velocity) noexc
         return PianoVoiceEngineError::ReferenceDataUnavailable;
     auto* voice = acquireVoice();
     if (voice == nullptr) return PianoVoiceEngineError::HammerPreparationFailed;
-    clearVoice(*voice);
+    // The prepared note templates are immutable and retain zero modal state.
+    // Copying a template therefore gives this voice a clean initial state.
+    // The hammer's prepare() resets its previous contact/felt state itself, so
+    // clearing the old voice and resetting every copied modal array here would
+    // only repeat work on the real-time MIDI event path.
     voice->stringCount = noteTemplate.stringCount;
     voice->feltConfigurations = noteTemplate.feltConfigurations;
     voice->compressionScalesM = noteTemplate.compressionScalesM;
     for (std::size_t i = 0U; i < voice->stringCount; ++i) {
         voice->strings[i] = noteTemplate.strings[i];
-        voice->strings[i].reset();
         voice->stringPointers[i] = &voice->strings[i];
     }
     const auto hammerError = voice->hammer.prepare(
