@@ -112,7 +112,7 @@ void testFullProcessorCallback(bool ciTimingTolerance) {
     constexpr std::array<int, 6U> blockSizes{32, 64, 128, 256, 512, 1024};
     constexpr std::size_t polyphony = 64U;
 
-    const auto fillNoteOnMessages = [](juce::MidiBuffer& midi) {
+    const auto fillNoteOnMessages = [polyphony](juce::MidiBuffer& midi) {
         for (std::size_t voice = 0U; voice < polyphony; ++voice) {
             const int midiNote = 21 + static_cast<int>(voice);
             const auto noteOn = juce::MidiMessage::noteOn(
@@ -273,7 +273,7 @@ void testFullProcessorCallback(bool ciTimingTolerance) {
                   << " note_on_allocations=" << noteOnAllocations
                   << " callback_allocations=" << callbackAllocations
                   << " timing_mode=" << (ciTimingTolerance ? "ci-tolerant" : "strict")
-                  << '\\n';
+                  << '\n';
         processor.releaseResources();
     }
 }
@@ -283,7 +283,7 @@ int main(int argc, char** argv) {
     const bool ciTimingTolerance =
         argc == 2 && std::strcmp(argv[1], "--ci-timing-tolerance") == 0;
     if (argc > 2 || (argc == 2 && !ciTimingTolerance)) {
-        std::cerr << "Usage: PhysicalPianoPluginRealtimeTests [--ci-timing-tolerance]\\n";
+        std::cerr << "Usage: PhysicalPianoPluginRealtimeTests [--ci-timing-tolerance]\n";
         return 2;
     }
     testFullProcessorCallback(ciTimingTolerance);
