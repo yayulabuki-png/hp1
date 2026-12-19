@@ -1,7 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
 #include "../Audio/PianoVoiceEngine.h"
-#include <atomic>
 class PhysicalPianoAudioProcessor final : public juce::AudioProcessor {
 public:
     PhysicalPianoAudioProcessor();
@@ -33,7 +32,6 @@ private:
     template <typename SampleType>
     void processBlockImpl(juce::AudioBuffer<SampleType>& buffer, juce::MidiBuffer& midiMessages);
     juce::AudioProcessorValueTreeState parameters_;
-    std::atomic<float>* polyphonyChoiceValue_{};
     std::atomic<float>* outputBitDepthValue_{};
     physical_piano::audio::PianoVoiceEngine voiceEngine_{};
     double preparedSampleRateHz_{};
