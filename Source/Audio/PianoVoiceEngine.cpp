@@ -379,8 +379,6 @@ void PianoVoiceEngine::clearVoice(Voice& voice) noexcept {
     voice.hammer.reset();
     for (auto& model : voice.strings) model.reset();
     voice.stringPointers.fill(nullptr);
-    voice.feltConfigurations = {};
-    voice.compressionScalesM.fill(0.0F);
     voice.startOrder = 0U;
     voice.stringCount = 0U;
     voice.releaseSamples = 0U;
