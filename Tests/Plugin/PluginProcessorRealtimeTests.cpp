@@ -132,6 +132,16 @@ void testVirtualKeyboardMidiQueue() {
 
     expect(processor.getVirtualMidiEventsEnqueued() == 1U,
            "virtual keyboard event is queued exactly once");
+    expect(processor.getPreparedMaximumBlockSize() == blockSize,
+           "processor reports the prepared maximum block size");
+    expect(processor.getCurrentCallbackBlockSize() == blockSize,
+           "processor reports the actual callback block size");
+    const auto* masterGainParameter = processor.getParameters().getRawParameterValue("masterGain");
+    expect(masterGainParameter != nullptr,
+           "processor exposes a master gain parameter");
+    if (masterGainParameter != nullptr)
+        expect(std::abs(masterGainParameter->load(std::memory_order_relaxed) - 1.5F) < 0.001F,
+               "master gain starts at a louder 1.5x default");
     expect(processor.getVirtualMidiEventsProcessed() == 1U,
            "audio callback consumes the virtual keyboard event");
     expect(processor.getVirtualMidiNoteOnCount() == 1U,
@@ -144,8 +154,8 @@ void testVirtualKeyboardMidiQueue() {
            "virtual MIDI diagnostics report the note-on state");
     expect(std::isfinite(processor.getLastOutputPeak()),
            "virtual keyboard callback reports a finite output peak");
-    expect(processor.getLastOutputPeak() > 0.0F,
-           "virtual keyboard note produces non-zero quantized audio output");
+    expect(processor.getLastOutputPeak() > 0.04F,
+           "raised master/output gain produces a useful non-zero audio level");
     expect(callbackAllocations == 0U,
            "virtual keyboard event consumption performs zero audio-thread allocations");
     expect(processor.getVirtualMidiQueueOverflowCount() == 0U,
@@ -162,12 +172,23 @@ void testVirtualKeyboardMidiQueue() {
     expect(!processor.wasLastVirtualMidiNoteOn(),
            "virtual MIDI diagnostics report note-off after key release");
 
+    expect(processor.enqueueVirtualMidiAllNotesOff(),
+           "MIDI reset request is accepted by the event queue");
+    processor.processBlock(buffer, midi);
+    expect(processor.getVirtualMidiEventsProcessed() == 3U,
+           "audio callback consumes the MIDI reset event");
+    expect(processor.getMidiResetCount() == 1U,
+           "MIDI reset clears all active voices on the audio thread");
+    expect(processor.getCurrentCallbackBlockSize() == blockSize,
+           "callback block-size diagnostics remain current after reset");
+
     std::cout << "VIRTUAL_MIDI_TEST sent="
               << processor.getVirtualMidiEventsEnqueued()
               << " processed=" << processor.getVirtualMidiEventsProcessed()
               << " note_on=" << processor.getVirtualMidiNoteOnCount()
               << " note_off=" << processor.getVirtualMidiNoteOffCount()
               << " peak=" << processor.getLastOutputPeak()
+              << " reset=" << processor.getMidiResetCount()
               << " callback_allocations=" << callbackAllocations
               << '\n';
 

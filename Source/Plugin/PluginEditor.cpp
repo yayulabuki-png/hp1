@@ -1,45 +1,88 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 
+#if defined(JucePlugin_Build_Standalone) && JucePlugin_Build_Standalone
+    #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
+
+namespace {
+juce::String formatPeakDb(float peak) {
+    if (!(peak > 0.0F) || !std::isfinite(peak))
+        return "-INF dBFS";
+    return juce::String(20.0 * std::log10(static_cast<double>(peak)), 1) + " dBFS";
+}
+
+juce::String formatMasterGain(float gain) {
+    const float safeGain = std::max(0.0001F, gain);
+    const double db = 20.0 * std::log10(static_cast<double>(safeGain));
+    return juce::String(safeGain, 2) + "x (" +
+           (db >= 0.0 ? "+" : "") + juce::String(db, 1) + " dB)";
+}
+}
 
 PhysicalPianoAudioProcessorEditor::PhysicalPianoAudioProcessorEditor(
     PhysicalPianoAudioProcessor& processor)
     : juce::AudioProcessorEditor(&processor),
       processor_(processor),
       keyboardComponent_(keyboardState_, juce::MidiKeyboardComponent::horizontalKeyboard) {
-    statusLabel_.setText(
-        "PHYSICAL PIANO  |  88-KEY VIRTUAL MIDI TEST\n"
-        "Click or drag across the keys, or use the computer keyboard, to send notes to the engine.",
-        juce::dontSendNotification);
-    statusLabel_.setJustificationType(juce::Justification::centred);
-    statusLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffffa64d));
-    statusLabel_.setFont(juce::Font(juce::FontOptions(18.0f, juce::Font::bold)));
-    addAndMakeVisible(statusLabel_);
+    titleLabel_.setText("PHYSICAL PIANO", juce::dontSendNotification);
+    titleLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffffa64d));
+    titleLabel_.setFont(juce::Font(juce::FontOptions(17.0f, juce::Font::bold)));
+    titleLabel_.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(titleLabel_);
 
-    sampleRateLabel_.setText(
-        "SAMPLE RATE: " +
-            (processor.getPreparedSampleRateHz() > 0.0
-                ? juce::String(processor.getPreparedSampleRateHz() / 1000.0, 1) + " kHz"
-                : juce::String("HOST / DEVICE SELECTS 44.1, 48 OR 96 kHz")),
-        juce::dontSendNotification);
-    sampleRateLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffffc080));
-    sampleRateLabel_.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(sampleRateLabel_);
-
-    polyphonyLabel_.setText("POLYPHONY: 64 VOICES (FIXED)", juce::dontSendNotification);
+    polyphonyLabel_.setText("64 VOICES  |  FP32", juce::dontSendNotification);
     polyphonyLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffffc080));
-    polyphonyLabel_.setJustificationType(juce::Justification::centred);
+    polyphonyLabel_.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(polyphonyLabel_);
 
-    outputBitsLabel_.setText("OUTPUT RESOLUTION", juce::dontSendNotification);
+    lcdLabel_.setColour(juce::Label::backgroundColourId, juce::Colour(0xffb9d4aa));
+    lcdLabel_.setColour(juce::Label::textColourId, juce::Colour(0xff233723));
+    lcdLabel_.setColour(juce::Label::outlineColourId, juce::Colour(0xff708a61));
+    lcdLabel_.setFont(juce::Font(juce::FontOptions(12.0f)));
+    lcdLabel_.setJustificationType(juce::Justification::centredLeft);
+    lcdLabel_.setBorderSize(juce::BorderSize<int>(7, 10, 7, 10));
+    lcdLabel_.setText("ENGINE: INITIALISING\nMIDI: WAITING FOR INPUT\nOUTPUT: -INF dBFS",
+                      juce::dontSendNotification);
+    addAndMakeVisible(lcdLabel_);
+
+    masterVolumeLabel_.setText("MASTER", juce::dontSendNotification);
+    masterVolumeLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffffc080));
+    masterVolumeLabel_.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(masterVolumeLabel_);
+
+    masterVolumeSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
+    masterVolumeSlider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 22);
+    masterVolumeSlider_.setRange(0.0, 4.0, 0.01);
+    masterVolumeSlider_.setDoubleClickReturnValue(true, 1.5);
+    masterVolumeSlider_.setNumDecimalPlacesToDisplay(2);
+    masterVolumeSlider_.setTextValueSuffix("x");
+    masterVolumeSlider_.setColour(
+        juce::Slider::trackColourId, juce::Colour(0xffffa64d));
+    masterVolumeSlider_.setColour(
+        juce::Slider::thumbColourId, juce::Colour(0xffffd59b));
+    masterVolumeSlider_.setColour(
+        juce::Slider::textBoxTextColourId, juce::Colour(0xffffe7c3));
+    masterVolumeSlider_.setColour(
+        juce::Slider::textBoxBackgroundColourId, juce::Colour(0xff29211a));
+    masterVolumeSlider_.setColour(
+        juce::Slider::textBoxOutlineColourId, juce::Colour(0xff9b5a22));
+    addAndMakeVisible(masterVolumeSlider_);
+
+    masterVolumeAttachment_ =
+        std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+            processor.getParameters(), "masterGain", masterVolumeSlider_);
+
+    outputBitsLabel_.setText("OUTPUT", juce::dontSendNotification);
     outputBitsLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffffc080));
     outputBitsLabel_.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(outputBitsLabel_);
 
-    outputBitsSelector_.addItem("16-bit PCM", 1);
-    outputBitsSelector_.addItem("24-bit PCM", 2);
+    outputBitsSelector_.addItem("16-bit", 1);
+    outputBitsSelector_.addItem("24-bit", 2);
     outputBitsSelector_.setColour(
         juce::ComboBox::backgroundColourId, juce::Colour(0xff29211a));
     outputBitsSelector_.setColour(
@@ -47,18 +90,38 @@ PhysicalPianoAudioProcessorEditor::PhysicalPianoAudioProcessorEditor(
     outputBitsSelector_.setColour(
         juce::ComboBox::outlineColourId, juce::Colour(0xff9b5a22));
     addAndMakeVisible(outputBitsSelector_);
-
     outputBitsAttachment_ =
         std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
             processor.getParameters(), "outputBits", outputBitsSelector_);
 
-    midiStatusLabel_.setText(
-        "MIDI: READY — click/drag the keys or use QWERTY (A W S E D F T G Y H U J K O L P ;).",
-        juce::dontSendNotification);
-    midiStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(0xfff2d6b3));
-    midiStatusLabel_.setFont(juce::Font(juce::FontOptions(12.0f)));
-    midiStatusLabel_.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(midiStatusLabel_);
+    midiResetButton_.setColour(
+        juce::TextButton::buttonColourId, juce::Colour(0xff613a24));
+    midiResetButton_.setColour(
+        juce::TextButton::textColourOffId, juce::Colour(0xffffe7c3));
+    midiResetButton_.onClick = [this] { requestMidiReset(); };
+    addAndMakeVisible(midiResetButton_);
+
+#if defined(JucePlugin_Build_Standalone) && JucePlugin_Build_Standalone
+    audioSettingsButton_.setButtonText("AUDIO SETUP");
+    audioSettingsButton_.setColour(
+        juce::TextButton::buttonColourId, juce::Colour(0xff3d513d));
+    audioSettingsButton_.setColour(
+        juce::TextButton::textColourOffId, juce::Colour(0xffefffe6));
+    audioSettingsButton_.onClick = [] {
+        if (auto* holder = juce::StandalonePluginHolder::getInstance())
+            holder->showAudioSettingsDialog();
+    };
+    audioSettingsButton_.setEnabled(
+        juce::StandalonePluginHolder::getInstance() != nullptr);
+    audioSettingsButton_.setTooltip(
+        "Select the audio device, sample rate, and hardware buffer size.");
+#else
+    audioSettingsButton_.setButtonText("HOST SETUP");
+    audioSettingsButton_.setEnabled(false);
+    audioSettingsButton_.setTooltip(
+        "VST3 sample rate and buffer size are controlled by the DAW host.");
+#endif
+    addAndMakeVisible(audioSettingsButton_);
 
     keyboardComponent_.setAvailableRange(21, 108);
     keyboardComponent_.setLowestVisibleKey(21);
@@ -85,15 +148,23 @@ PhysicalPianoAudioProcessorEditor::PhysicalPianoAudioProcessorEditor(
     keyboardState_.addListener(this);
 
     setResizable(true, true);
-    setResizeLimits(740, 360, 1440, 820);
-    setSize(1024, 440);
+    setResizeLimits(840, 260, 1440, 420);
+    setSize(1120, 270);
     startTimerHz(10);
 }
 
 PhysicalPianoAudioProcessorEditor::~PhysicalPianoAudioProcessorEditor() {
     stopTimer();
     keyboardState_.allNotesOff(0);
+    static_cast<void>(processor_.enqueueVirtualMidiAllNotesOff());
     keyboardState_.removeListener(this);
+}
+
+void PhysicalPianoAudioProcessorEditor::requestMidiReset() {
+    // Release the keyboard's visual key state first; the final reset event then
+    // clears every voice, including notes arriving from an external MIDI input.
+    keyboardState_.allNotesOff(0);
+    static_cast<void>(processor_.enqueueVirtualMidiAllNotesOff());
 }
 
 void PhysicalPianoAudioProcessorEditor::handleNoteOn(
@@ -115,67 +186,102 @@ void PhysicalPianoAudioProcessorEditor::handleNoteOff(
 }
 
 void PhysicalPianoAudioProcessorEditor::timerCallback() {
-    const auto sent = processor_.getVirtualMidiEventsEnqueued();
-    const auto processed = processor_.getVirtualMidiEventsProcessed();
-    const auto noteOns = processor_.getVirtualMidiNoteOnCount();
-    const auto noteOffs = processor_.getVirtualMidiNoteOffCount();
-    const auto rejected = processor_.getVirtualMidiRejectedCount();
-    const auto dropped = processor_.getVirtualMidiQueueOverflowCount();
+    const double sampleRate = processor_.getPreparedSampleRateHz();
+    const int currentBlock = processor_.getCurrentCallbackBlockSize();
+    const int maximumBlock = processor_.getPreparedMaximumBlockSize();
+    const int displayBlock = currentBlock > 0 ? currentBlock : maximumBlock;
 
-    const float peak = processor_.getLastOutputPeak();
-    const juce::String peakText =
-        peak > 0.0F && std::isfinite(peak)
-            ? juce::String(20.0 * std::log10(static_cast<double>(peak)), 1) + " dBFS"
-            : juce::String("-INF dBFS");
-
-    juce::String status = "MIDI: SENT " + juce::String(static_cast<juce::int64>(sent))
-        + " | AUDIO " + juce::String(static_cast<juce::int64>(processed))
-        + " | ON " + juce::String(static_cast<juce::int64>(noteOns))
-        + " / OFF " + juce::String(static_cast<juce::int64>(noteOffs))
-        + " | REJECT " + juce::String(static_cast<juce::int64>(rejected))
-        + " | DROP " + juce::String(static_cast<int>(dropped))
-        + " | PEAK " + peakText;
-
-    const int lastNote = processor_.getLastVirtualMidiNote();
-    if (lastNote >= 0) {
-        status += " | LAST ";
-        status += juce::MidiMessage::getMidiNoteName(lastNote, true, false, 3);
-        status += processor_.wasLastVirtualMidiNoteOn() ? " ON" : " OFF";
-        if (processor_.wasLastVirtualMidiNoteOn()) {
-            status += " VEL ";
-            status += juce::String(processor_.getLastVirtualMidiVelocity());
+    juce::String engineText = processor_.isEngineReady() ? "ENGINE READY" : "ENGINE NOT READY";
+    if (!processor_.isEngineReady()) {
+        const int errorCode = processor_.getEnginePrepareErrorCode();
+        if (errorCode == static_cast<int>(
+                physical_piano::audio::PianoVoiceEngineError::InvalidSampleRate)) {
+            engineText += " - SELECT 44.1 / 48 / 96 kHz";
+        } else if (sampleRate <= 0.0) {
+            engineText += " - AUDIO DEVICE STOPPED";
+        } else {
+            engineText += " - PREPARE ERROR " + juce::String(errorCode);
         }
-    } else if (sent == 0U) {
-        status += " | CLICK/DRAG A KEY";
     }
 
-    midiStatusLabel_.setText(status, juce::dontSendNotification);
+    const juce::String rateText = sampleRate > 0.0
+        ? juce::String(sampleRate / 1000.0, 1) + " kHz"
+        : juce::String("--");
+    const juce::String blockText = displayBlock > 0
+        ? juce::String(displayBlock) + " samples"
+        : juce::String("--");
+
+    const int lastNote = processor_.getLastMidiNote();
+    juce::String lastNoteText = "--";
+    if (lastNote >= 0) {
+        lastNoteText = juce::MidiMessage::getMidiNoteName(lastNote, true, false, 3);
+        lastNoteText += processor_.wasLastMidiNoteOn() ? " ON" : " OFF";
+        if (processor_.wasLastMidiNoteOn())
+            lastNoteText += " V" + juce::String(processor_.getLastMidiVelocity());
+    }
+
+    const float masterGain = masterVolumeSlider_.getValue();
+    const juce::String line1 =
+        engineText + " | SR " + rateText + " | BLOCK " + blockText + " | 64 VOICES";
+    const juce::String line2 =
+        "MIDI ON/OFF " +
+        juce::String(static_cast<juce::int64>(processor_.getMidiNoteOnCount())) + "/" +
+        juce::String(static_cast<juce::int64>(processor_.getMidiNoteOffCount())) +
+        " | VK " +
+        juce::String(static_cast<juce::int64>(processor_.getVirtualMidiEventsProcessed())) +
+        "/" +
+        juce::String(static_cast<juce::int64>(processor_.getVirtualMidiEventsEnqueued())) +
+        " | LAST " + lastNoteText +
+        " | RESET " +
+        juce::String(static_cast<juce::int64>(processor_.getMidiResetCount()));
+    const juce::String line3 =
+        "OUTPUT " + formatPeakDb(processor_.getLastOutputPeak()) +
+        " | MASTER " + formatMasterGain(masterGain) +
+        " | REJECT " +
+        juce::String(static_cast<juce::int64>(processor_.getVirtualMidiRejectedCount())) +
+        " | DROP " +
+        juce::String(static_cast<int>(processor_.getVirtualMidiQueueOverflowCount()));
+
+    lcdLabel_.setText(line1 + "\n" + line2 + "\n" + line3,
+                      juce::dontSendNotification);
 }
 
 void PhysicalPianoAudioProcessorEditor::paint(juce::Graphics& graphics) {
     graphics.fillAll(juce::Colour(0xff17130f));
     graphics.setColour(juce::Colour(0xff9b5a22));
-    graphics.drawRoundedRectangle(getLocalBounds().toFloat().reduced(8.0f), 8.0f, 1.5f);
-    graphics.setColour(juce::Colour(0xffffa64d).withAlpha(0.16f));
-    graphics.fillRoundedRectangle(getLocalBounds().toFloat().reduced(16.0f), 5.0f);
+    graphics.drawRoundedRectangle(getLocalBounds().toFloat().reduced(7.0f), 8.0f, 1.5f);
+    graphics.setColour(juce::Colour(0xffffa64d).withAlpha(0.10f));
+    graphics.fillRoundedRectangle(getLocalBounds().toFloat().reduced(13.0f), 5.0f);
 }
 
 void PhysicalPianoAudioProcessorEditor::resized() {
-    auto area = getLocalBounds().reduced(22);
+    auto area = getLocalBounds().reduced(14);
 
-    statusLabel_.setBounds(area.removeFromTop(76));
-    sampleRateLabel_.setBounds(area.removeFromTop(28));
+    auto header = area.removeFromTop(26);
+    titleLabel_.setBounds(header.removeFromLeft(300));
+    polyphonyLabel_.setBounds(header);
 
-    auto controls = area.removeFromTop(40);
-    controls.reduce(12, 0);
-    polyphonyLabel_.setBounds(controls.removeFromLeft(260));
-    controls.removeFromLeft(16);
-    outputBitsLabel_.setBounds(controls.removeFromLeft(170));
+    area.removeFromTop(5);
+    auto controls = area.removeFromTop(38);
+    masterVolumeLabel_.setBounds(controls.removeFromLeft(64));
+    controls.removeFromLeft(5);
+    masterVolumeSlider_.setBounds(controls.removeFromLeft(190).reduced(0, 2));
+    controls.removeFromLeft(12);
+    outputBitsLabel_.setBounds(controls.removeFromLeft(62));
+    controls.removeFromLeft(5);
+    outputBitsSelector_.setBounds(controls.removeFromLeft(112).reduced(0, 5));
+    controls.removeFromLeft(10);
+    midiResetButton_.setBounds(controls.removeFromLeft(108).reduced(0, 3));
     controls.removeFromLeft(8);
-    outputBitsSelector_.setBounds(controls.removeFromLeft(150).reduced(0, 5));
+    audioSettingsButton_.setBounds(controls.removeFromLeft(122).reduced(0, 3));
 
-    midiStatusLabel_.setBounds(area.removeFromTop(34));
-    auto keyboardArea = area.reduced(2, 4);
+    area.removeFromTop(5);
+    lcdLabel_.setBounds(area.removeFromTop(57));
+
+    area.removeFromTop(6);
+    auto keyboardArea = area.reduced(2, 1);
+    const int keyboardHeight = std::min(84, keyboardArea.getHeight());
+    keyboardArea = keyboardArea.removeFromTop(keyboardHeight);
     keyboardComponent_.setKeyWidth(
         std::max(8.0F, static_cast<float>(keyboardArea.getWidth()) / 52.0F));
     keyboardComponent_.setBounds(keyboardArea);

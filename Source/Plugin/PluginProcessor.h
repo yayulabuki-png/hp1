@@ -33,11 +33,16 @@ public:
 
     juce::AudioProcessorValueTreeState& getParameters() noexcept;
     [[nodiscard]] double getPreparedSampleRateHz() const noexcept;
+    [[nodiscard]] int getPreparedMaximumBlockSize() const noexcept;
+    [[nodiscard]] int getCurrentCallbackBlockSize() const noexcept;
+    [[nodiscard]] bool isEngineReady() const noexcept;
+    [[nodiscard]] int getEnginePrepareErrorCode() const noexcept;
 
-    // Called only by the message-thread virtual keyboard. The audio callback
-    // consumes these events from a bounded SPSC queue without locks/allocations.
+    // Message-thread producers use this bounded queue. The audio callback is
+    // the sole consumer and never allocates or takes a lock to process events.
     [[nodiscard]] bool enqueueVirtualMidiNoteOn(int midiNote, float velocity) noexcept;
     [[nodiscard]] bool enqueueVirtualMidiNoteOff(int midiNote) noexcept;
+    [[nodiscard]] bool enqueueVirtualMidiAllNotesOff() noexcept;
 
     [[nodiscard]] std::uint64_t getVirtualMidiEventsEnqueued() const noexcept;
     [[nodiscard]] std::uint64_t getVirtualMidiEventsProcessed() const noexcept;
@@ -45,9 +50,12 @@ public:
     [[nodiscard]] std::uint64_t getVirtualMidiNoteOffCount() const noexcept;
     [[nodiscard]] std::uint64_t getVirtualMidiRejectedCount() const noexcept;
     [[nodiscard]] std::uint32_t getVirtualMidiQueueOverflowCount() const noexcept;
-    [[nodiscard]] int getLastVirtualMidiNote() const noexcept;
-    [[nodiscard]] int getLastVirtualMidiVelocity() const noexcept;
-    [[nodiscard]] bool wasLastVirtualMidiNoteOn() const noexcept;
+    [[nodiscard]] std::uint64_t getMidiNoteOnCount() const noexcept;
+    [[nodiscard]] std::uint64_t getMidiNoteOffCount() const noexcept;
+    [[nodiscard]] std::uint64_t getMidiResetCount() const noexcept;
+    [[nodiscard]] int getLastMidiNote() const noexcept;
+    [[nodiscard]] int getLastMidiVelocity() const noexcept;
+    [[nodiscard]] bool wasLastMidiNoteOn() const noexcept;
     [[nodiscard]] float getLastOutputPeak() const noexcept;
 
     void getStateInformation(juce::MemoryBlock& destinationData) override;
@@ -56,10 +64,16 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
+    enum class VirtualMidiEventKind : std::uint8_t {
+        noteOn,
+        noteOff,
+        allNotesOff
+    };
+
     struct VirtualMidiEvent final {
         std::uint8_t noteNumber{};
         std::uint8_t velocity{};
-        bool noteOn{};
+        VirtualMidiEventKind kind{VirtualMidiEventKind::noteOff};
     };
 
     static constexpr std::uint32_t virtualMidiQueueCapacity = 256U;
@@ -72,12 +86,17 @@ private:
 
     juce::AudioProcessorValueTreeState parameters_;
     std::atomic<float>* outputBitDepthValue_{};
+    std::atomic<float>* masterGainValue_{};
     physical_piano::audio::PianoVoiceEngine voiceEngine_{};
-    double preparedSampleRateHz_{};
-    int preparedMaximumBlockSize_{};
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> masterGainSmoother_{1.5F};
 
-    // Single producer: JUCE GUI/message thread. Single consumer: audio thread.
-    // The power-of-two queue is fixed-size and never allocates in processBlock().
+    std::atomic<double> preparedSampleRateHz_{0.0};
+    std::atomic<int> preparedMaximumBlockSize_{0};
+    std::atomic<int> currentCallbackBlockSize_{0};
+    std::atomic<bool> engineReady_{false};
+    std::atomic<int> enginePrepareErrorCode_{0};
+
+    // Single producer: GUI/message thread. Single consumer: audio thread.
     std::array<VirtualMidiEvent, virtualMidiQueueCapacity> virtualMidiQueue_{};
     std::atomic<std::uint32_t> virtualMidiWriteIndex_{0U};
     std::atomic<std::uint32_t> virtualMidiReadIndex_{0U};
@@ -87,9 +106,13 @@ private:
     std::atomic<std::uint64_t> virtualMidiNoteOffCount_{0U};
     std::atomic<std::uint64_t> virtualMidiRejectedCount_{0U};
     std::atomic<std::uint32_t> virtualMidiQueueOverflowCount_{0U};
-    std::atomic<int> lastVirtualMidiNote_{-1};
-    std::atomic<int> lastVirtualMidiVelocity_{0};
-    std::atomic<bool> lastVirtualMidiWasNoteOn_{false};
+
+    std::atomic<std::uint64_t> midiNoteOnCount_{0U};
+    std::atomic<std::uint64_t> midiNoteOffCount_{0U};
+    std::atomic<std::uint64_t> midiResetCount_{0U};
+    std::atomic<int> lastMidiNote_{-1};
+    std::atomic<int> lastMidiVelocity_{0};
+    std::atomic<bool> lastMidiWasNoteOn_{false};
     std::atomic<float> lastOutputPeak_{0.0F};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysicalPianoAudioProcessor)

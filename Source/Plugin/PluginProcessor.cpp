@@ -5,11 +5,18 @@
 #include <array>
 #include <cmath>
 
+namespace {
+constexpr float defaultMasterGain = 1.5F;
+constexpr double masterGainRampSeconds = 0.025;
+}
+
 PhysicalPianoAudioProcessor::PhysicalPianoAudioProcessor()
     : juce::AudioProcessor(BusesProperties()
           .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       parameters_(*this, nullptr, "PARAMETERS", createParameterLayout()) {
     outputBitDepthValue_ = parameters_.getRawParameterValue("outputBits");
+    masterGainValue_ = parameters_.getRawParameterValue("masterGain");
+    masterGainSmoother_.setCurrentAndTargetValue(defaultMasterGain);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout
@@ -20,6 +27,11 @@ PhysicalPianoAudioProcessor::createParameterLayout() {
         "Output Resolution",
         juce::StringArray{"16-bit", "24-bit"},
         1));
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"masterGain", 1},
+        "Master Volume",
+        juce::NormalisableRange<float>{0.0F, 4.0F, 0.01F},
+        defaultMasterGain));
     return layout;
 }
 
@@ -28,7 +40,23 @@ juce::AudioProcessorValueTreeState& PhysicalPianoAudioProcessor::getParameters()
 }
 
 double PhysicalPianoAudioProcessor::getPreparedSampleRateHz() const noexcept {
-    return preparedSampleRateHz_;
+    return preparedSampleRateHz_.load(std::memory_order_relaxed);
+}
+
+int PhysicalPianoAudioProcessor::getPreparedMaximumBlockSize() const noexcept {
+    return preparedMaximumBlockSize_.load(std::memory_order_relaxed);
+}
+
+int PhysicalPianoAudioProcessor::getCurrentCallbackBlockSize() const noexcept {
+    return currentCallbackBlockSize_.load(std::memory_order_relaxed);
+}
+
+bool PhysicalPianoAudioProcessor::isEngineReady() const noexcept {
+    return engineReady_.load(std::memory_order_relaxed);
+}
+
+int PhysicalPianoAudioProcessor::getEnginePrepareErrorCode() const noexcept {
+    return enginePrepareErrorCode_.load(std::memory_order_relaxed);
 }
 
 bool PhysicalPianoAudioProcessor::enqueueVirtualMidiEvent(VirtualMidiEvent event) noexcept {
@@ -68,7 +96,7 @@ bool PhysicalPianoAudioProcessor::enqueueVirtualMidiNoteOn(
     return enqueueVirtualMidiEvent({
         static_cast<std::uint8_t>(midiNote),
         static_cast<std::uint8_t>(midiVelocity),
-        true
+        VirtualMidiEventKind::noteOn
     });
 }
 
@@ -79,8 +107,12 @@ bool PhysicalPianoAudioProcessor::enqueueVirtualMidiNoteOff(int midiNote) noexce
     return enqueueVirtualMidiEvent({
         static_cast<std::uint8_t>(midiNote),
         0U,
-        false
+        VirtualMidiEventKind::noteOff
     });
+}
+
+bool PhysicalPianoAudioProcessor::enqueueVirtualMidiAllNotesOff() noexcept {
+    return enqueueVirtualMidiEvent({0U, 0U, VirtualMidiEventKind::allNotesOff});
 }
 
 std::uint64_t PhysicalPianoAudioProcessor::getVirtualMidiEventsEnqueued() const noexcept {
@@ -107,16 +139,28 @@ std::uint32_t PhysicalPianoAudioProcessor::getVirtualMidiQueueOverflowCount() co
     return virtualMidiQueueOverflowCount_.load(std::memory_order_relaxed);
 }
 
-int PhysicalPianoAudioProcessor::getLastVirtualMidiNote() const noexcept {
-    return lastVirtualMidiNote_.load(std::memory_order_relaxed);
+std::uint64_t PhysicalPianoAudioProcessor::getMidiNoteOnCount() const noexcept {
+    return midiNoteOnCount_.load(std::memory_order_relaxed);
 }
 
-int PhysicalPianoAudioProcessor::getLastVirtualMidiVelocity() const noexcept {
-    return lastVirtualMidiVelocity_.load(std::memory_order_relaxed);
+std::uint64_t PhysicalPianoAudioProcessor::getMidiNoteOffCount() const noexcept {
+    return midiNoteOffCount_.load(std::memory_order_relaxed);
 }
 
-bool PhysicalPianoAudioProcessor::wasLastVirtualMidiNoteOn() const noexcept {
-    return lastVirtualMidiWasNoteOn_.load(std::memory_order_relaxed);
+std::uint64_t PhysicalPianoAudioProcessor::getMidiResetCount() const noexcept {
+    return midiResetCount_.load(std::memory_order_relaxed);
+}
+
+int PhysicalPianoAudioProcessor::getLastMidiNote() const noexcept {
+    return lastMidiNote_.load(std::memory_order_relaxed);
+}
+
+int PhysicalPianoAudioProcessor::getLastMidiVelocity() const noexcept {
+    return lastMidiVelocity_.load(std::memory_order_relaxed);
+}
+
+bool PhysicalPianoAudioProcessor::wasLastMidiNoteOn() const noexcept {
+    return lastMidiWasNoteOn_.load(std::memory_order_relaxed);
 }
 
 float PhysicalPianoAudioProcessor::getLastOutputPeak() const noexcept {
@@ -141,23 +185,31 @@ void PhysicalPianoAudioProcessor::changeProgramName(int index, const juce::Strin
 
 void PhysicalPianoAudioProcessor::prepareToPlay(
     double sampleRate, int maximumExpectedSamplesPerBlock) {
-    preparedSampleRateHz_ = 0.0;
-    preparedMaximumBlockSize_ = 0;
     voiceEngine_.reset();
     const auto error = voiceEngine_.prepare(
         sampleRate,
         physical_piano::audio::PianoVoiceEngine::defaultModeCount,
         physical_piano::audio::PianoVoiceEngine::defaultPolyphony);
-    if (error == physical_piano::audio::PianoVoiceEngineError::None) {
-        preparedSampleRateHz_ = sampleRate;
-        preparedMaximumBlockSize_ = maximumExpectedSamplesPerBlock;
-    }
+
+    preparedSampleRateHz_.store(sampleRate, std::memory_order_relaxed);
+    preparedMaximumBlockSize_.store(
+        maximumExpectedSamplesPerBlock, std::memory_order_relaxed);
+    currentCallbackBlockSize_.store(0, std::memory_order_relaxed);
+    enginePrepareErrorCode_.store(static_cast<int>(error), std::memory_order_relaxed);
+    engineReady_.store(error == physical_piano::audio::PianoVoiceEngineError::None,
+                       std::memory_order_release);
+
+    masterGainSmoother_.reset(sampleRate, masterGainRampSeconds);
+    masterGainSmoother_.setCurrentAndTargetValue(
+        masterGainValue_->load(std::memory_order_relaxed));
 }
 
 void PhysicalPianoAudioProcessor::releaseResources() {
     voiceEngine_.reset();
-    preparedSampleRateHz_ = 0.0;
-    preparedMaximumBlockSize_ = 0;
+    preparedSampleRateHz_.store(0.0, std::memory_order_relaxed);
+    preparedMaximumBlockSize_.store(0, std::memory_order_relaxed);
+    currentCallbackBlockSize_.store(0, std::memory_order_relaxed);
+    engineReady_.store(false, std::memory_order_release);
 }
 
 bool PhysicalPianoAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -171,32 +223,53 @@ void PhysicalPianoAudioProcessor::processBlockImpl(
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
     lastOutputPeak_.store(0.0F, std::memory_order_relaxed);
+    currentCallbackBlockSize_.store(buffer.getNumSamples(), std::memory_order_relaxed);
 
     if (!voiceEngine_.isPrepared())
         return;
 
-    // Virtual keyboard events are applied at the start of this audio block.
-    // This path is bounded, lock-free, and allocation-free.
+    masterGainSmoother_.setTargetValue(
+        masterGainValue_->load(std::memory_order_relaxed));
+
+    // Virtual keyboard events are drained from a fixed-size SPSC queue. This
+    // stays lock-free and allocation-free in the audio callback.
     VirtualMidiEvent virtualEvent{};
     while (dequeueVirtualMidiEvent(virtualEvent)) {
-        lastVirtualMidiNote_.store(
-            static_cast<int>(virtualEvent.noteNumber), std::memory_order_relaxed);
-        lastVirtualMidiVelocity_.store(
-            static_cast<int>(virtualEvent.velocity), std::memory_order_relaxed);
-        lastVirtualMidiWasNoteOn_.store(virtualEvent.noteOn, std::memory_order_relaxed);
         virtualMidiEventsProcessed_.fetch_add(1U, std::memory_order_relaxed);
 
-        if (virtualEvent.noteOn) {
-            const auto error = voiceEngine_.noteOn(
-                static_cast<int>(virtualEvent.noteNumber),
-                static_cast<int>(virtualEvent.velocity));
-            if (error == physical_piano::audio::PianoVoiceEngineError::None)
-                virtualMidiNoteOnCount_.fetch_add(1U, std::memory_order_relaxed);
-            else
-                virtualMidiRejectedCount_.fetch_add(1U, std::memory_order_relaxed);
-        } else {
-            voiceEngine_.noteOff(static_cast<int>(virtualEvent.noteNumber));
-            virtualMidiNoteOffCount_.fetch_add(1U, std::memory_order_relaxed);
+        switch (virtualEvent.kind) {
+            case VirtualMidiEventKind::noteOn: {
+                const int note = static_cast<int>(virtualEvent.noteNumber);
+                const int velocity = static_cast<int>(virtualEvent.velocity);
+                lastMidiNote_.store(note, std::memory_order_relaxed);
+                lastMidiVelocity_.store(velocity, std::memory_order_relaxed);
+                lastMidiWasNoteOn_.store(true, std::memory_order_relaxed);
+                const auto error = voiceEngine_.noteOn(note, velocity);
+                if (error == physical_piano::audio::PianoVoiceEngineError::None) {
+                    virtualMidiNoteOnCount_.fetch_add(1U, std::memory_order_relaxed);
+                    midiNoteOnCount_.fetch_add(1U, std::memory_order_relaxed);
+                } else {
+                    virtualMidiRejectedCount_.fetch_add(1U, std::memory_order_relaxed);
+                }
+                break;
+            }
+            case VirtualMidiEventKind::noteOff: {
+                const int note = static_cast<int>(virtualEvent.noteNumber);
+                lastMidiNote_.store(note, std::memory_order_relaxed);
+                lastMidiVelocity_.store(0, std::memory_order_relaxed);
+                lastMidiWasNoteOn_.store(false, std::memory_order_relaxed);
+                voiceEngine_.noteOff(note);
+                virtualMidiNoteOffCount_.fetch_add(1U, std::memory_order_relaxed);
+                midiNoteOffCount_.fetch_add(1U, std::memory_order_relaxed);
+                break;
+            }
+            case VirtualMidiEventKind::allNotesOff:
+                voiceEngine_.reset();
+                lastMidiNote_.store(-1, std::memory_order_relaxed);
+                lastMidiVelocity_.store(0, std::memory_order_relaxed);
+                lastMidiWasNoteOn_.store(false, std::memory_order_relaxed);
+                midiResetCount_.fetch_add(1U, std::memory_order_relaxed);
+                break;
         }
     }
 
@@ -215,11 +288,12 @@ void PhysicalPianoAudioProcessor::processBlockImpl(
     const auto renderRange = [&](int first, int last) noexcept {
         for (int i = first; i < last; ++i) {
             const float rendered = voiceEngine_.processSample();
-            // The host/device bus remains float32 (or double if a host sends
-            // a double callback); this applies the selected PCM output
-            // resolution to the signal before it reaches that bus.
+            const float amplified = rendered * masterGainSmoother_.getNextValue();
+            // Smooth saturation preserves low-level detail while preventing
+            // hard clipping when a dense chord reaches the master stage.
+            const float limited = std::tanh(amplified);
             const float quantized =
-                std::nearbyint(rendered * quantizationScale) / quantizationScale;
+                std::nearbyint(limited * quantizationScale) / quantizationScale;
             blockPeak = std::max(blockPeak, std::abs(quantized));
             const auto value = static_cast<SampleType>(quantized);
             for (int ch = 0; ch < channelCount; ++ch)
@@ -235,12 +309,29 @@ void PhysicalPianoAudioProcessor::processBlockImpl(
         renderedUntil = eventSample;
         const auto& message = metadata.getMessage();
         if (message.isNoteOn()) {
-            static_cast<void>(
-                voiceEngine_.noteOn(message.getNoteNumber(), message.getVelocity()));
+            const int note = message.getNoteNumber();
+            midiNoteOnCount_.fetch_add(1U, std::memory_order_relaxed);
+            lastMidiNote_.store(note, std::memory_order_relaxed);
+            lastMidiVelocity_.store(message.getVelocity(), std::memory_order_relaxed);
+            lastMidiWasNoteOn_.store(true, std::memory_order_relaxed);
+            static_cast<void>(voiceEngine_.noteOn(note, message.getVelocity()));
         } else if (message.isNoteOff()) {
-            voiceEngine_.noteOff(message.getNoteNumber());
+            const int note = message.getNoteNumber();
+            midiNoteOffCount_.fetch_add(1U, std::memory_order_relaxed);
+            lastMidiNote_.store(note, std::memory_order_relaxed);
+            lastMidiVelocity_.store(0, std::memory_order_relaxed);
+            lastMidiWasNoteOn_.store(false, std::memory_order_relaxed);
+            voiceEngine_.noteOff(note);
         } else if (message.isController() && message.getControllerNumber() == 64) {
             voiceEngine_.setSustainPedal(message.getControllerValue() >= 64);
+        } else if (message.isController() &&
+                   (message.getControllerNumber() == 120 ||
+                    message.getControllerNumber() == 123)) {
+            voiceEngine_.reset();
+            midiResetCount_.fetch_add(1U, std::memory_order_relaxed);
+            lastMidiNote_.store(-1, std::memory_order_relaxed);
+            lastMidiVelocity_.store(0, std::memory_order_relaxed);
+            lastMidiWasNoteOn_.store(false, std::memory_order_relaxed);
         }
     }
 
