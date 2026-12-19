@@ -16,11 +16,8 @@ private:
     juce::Label statusLabel_;
     juce::Label sampleRateLabel_;
     juce::Label polyphonyLabel_;
-    juce::ComboBox polyphonySelector_;
     juce::Label outputBitsLabel_;
     juce::ComboBox outputBitsSelector_;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
-        polyphonyAttachment_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
         outputBitsAttachment_;
 
