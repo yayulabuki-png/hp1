@@ -106,6 +106,74 @@ void expect(bool condition, const char* message) {
     }
 }
 
+void testVirtualKeyboardMidiQueue() {
+    constexpr double sampleRateHz = 48000.0;
+    constexpr int blockSize = 256;
+
+    PhysicalPianoAudioProcessor processor;
+    processor.prepareToPlay(sampleRateHz, blockSize);
+
+    expect(processor.enqueueVirtualMidiNoteOn(60, 0.82F),
+           "virtual keyboard accepts a valid middle-C note-on");
+    expect(!processor.enqueueVirtualMidiNoteOn(10, 0.82F),
+           "virtual keyboard rejects notes outside the piano's 88-key range");
+
+    juce::AudioBuffer<float> buffer(2, blockSize);
+    juce::MidiBuffer midi;
+    std::size_t callbackAllocations = 0U;
+
+    for (int block = 0; block < 8; ++block) {
+        allocationCount.store(0U, std::memory_order_relaxed);
+        trackAllocations.store(true, std::memory_order_release);
+        processor.processBlock(buffer, midi);
+        trackAllocations.store(false, std::memory_order_release);
+        callbackAllocations += allocationCount.load(std::memory_order_relaxed);
+    }
+
+    expect(processor.getVirtualMidiEventsEnqueued() == 1U,
+           "virtual keyboard event is queued exactly once");
+    expect(processor.getVirtualMidiEventsProcessed() == 1U,
+           "audio callback consumes the virtual keyboard event");
+    expect(processor.getVirtualMidiNoteOnCount() == 1U,
+           "virtual middle-C note-on reaches the piano voice engine");
+    expect(processor.getVirtualMidiRejectedCount() == 0U,
+           "valid virtual keyboard note is not rejected by the voice engine");
+    expect(processor.getLastVirtualMidiNote() == 60,
+           "virtual MIDI diagnostics report middle C");
+    expect(processor.wasLastVirtualMidiNoteOn(),
+           "virtual MIDI diagnostics report the note-on state");
+    expect(std::isfinite(processor.getLastOutputPeak()),
+           "virtual keyboard callback reports a finite output peak");
+    expect(processor.getLastOutputPeak() > 0.0F,
+           "virtual keyboard note produces non-zero quantized audio output");
+    expect(callbackAllocations == 0U,
+           "virtual keyboard event consumption performs zero audio-thread allocations");
+    expect(processor.getVirtualMidiQueueOverflowCount() == 0U,
+           "normal virtual keyboard use does not overflow its event queue");
+
+    expect(processor.enqueueVirtualMidiNoteOff(60),
+           "virtual keyboard accepts the matching note-off");
+    processor.processBlock(buffer, midi);
+
+    expect(processor.getVirtualMidiEventsProcessed() == 2U,
+           "audio callback consumes virtual note-off");
+    expect(processor.getVirtualMidiNoteOffCount() == 1U,
+           "virtual note-off reaches the piano voice engine");
+    expect(!processor.wasLastVirtualMidiNoteOn(),
+           "virtual MIDI diagnostics report note-off after key release");
+
+    std::cout << "VIRTUAL_MIDI_TEST sent="
+              << processor.getVirtualMidiEventsEnqueued()
+              << " processed=" << processor.getVirtualMidiEventsProcessed()
+              << " note_on=" << processor.getVirtualMidiNoteOnCount()
+              << " note_off=" << processor.getVirtualMidiNoteOffCount()
+              << " peak=" << processor.getLastOutputPeak()
+              << " callback_allocations=" << callbackAllocations
+              << '\n';
+
+    processor.releaseResources();
+}
+
 void testFullProcessorCallback(bool ciTimingTolerance) {
     constexpr double sampleRateHz = 48000.0;
     constexpr std::size_t repetitions = 9U;
