@@ -3,13 +3,13 @@
 ## Current render path
 
 The JUCE processor consumes MIDI note-on, note-off, and sustain-pedal
-(CC64) events at their sample offsets. A selectable 64/128-slot voice pool
-manages repeated notes, sustain, release, and oldest-voice stealing. The
-default is 64 slots. The 88-key template bank and maximum 128-slot voice pool
-are allocated together once by prepare(); selecting a capacity changes only
-the active slot range at a block boundary. Reducing the capacity retires
-voices outside the new range immediately. The callback performs no dynamic
-allocation and does not build modal lookup tables.
+(CC64) events at their sample offsets. A fixed 64-slot voice pool manages
+repeated notes, sustain, release, and oldest-voice stealing. The 88-key
+template bank and 64-slot voice pool are allocated once by prepare().
+Polyphony is not exposed as a host automation parameter or UI selector, and
+the engine rejects attempts to prepare or switch to any capacity other than
+64. The callback performs no dynamic allocation and does not build modal
+lookup tables.
 
 All 88 note templates use the bundled reference profiles. The real-time
 modal, felt/hammer, and voice state is FP32; source reference and calibration
@@ -53,6 +53,8 @@ No target-piano timbre calibration is claimed.
 ## Regression coverage
 
 Windows CI checks 88-key template preparation, MIDI attack and release,
-sustain-pedal behavior, repeated notes, both selectable polyphony limits (64 and 128),
-voice stealing, finite state, and nonzero rendered samples. Numerical tests do
-not replace listening tests or target-piano measurements.
+sustain-pedal behavior, repeated notes at the fixed 64-voice capacity,
+rejection of 128-voice requests, voice stealing, finite state, and nonzero
+rendered samples. The full JUCE processBlock callback also has allocation and
+deadline instrumentation. Numerical tests do not replace listening tests or
+target-piano measurements.
