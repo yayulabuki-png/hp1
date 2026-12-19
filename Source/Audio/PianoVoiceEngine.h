@@ -15,10 +15,10 @@ enum class PianoVoiceEngineError {
 };
 class PianoVoiceEngine final {
 public:
-    static constexpr std::size_t maximumPolyphony = 128U;
+    static constexpr std::size_t maximumPolyphony = 64U;
     static constexpr std::size_t defaultPolyphony = 64U;
-    static constexpr std::array<std::size_t, 2U> polyphonyOptions{
-        64U, 128U
+    static constexpr std::array<std::size_t, 1U> polyphonyOptions{
+        64U
     };
     static constexpr std::array<double, 3U> supportedSampleRatesHz{
         44100.0, 48000.0, 96000.0
@@ -36,8 +36,8 @@ public:
         std::size_t requestedModeCount = defaultModeCount,
         std::size_t requestedPolyphony = defaultPolyphony) noexcept;
     void reset() noexcept;
-    // Call at an audio-block boundary. The full 128-slot bank is already
-    // allocated by prepare(); this only changes the bounded active range.
+    // Fixed 64-voice capacity. setPolyphony() accepts only 64 for callers
+    // that still use the previous block-boundary configuration API.
     [[nodiscard]] bool setPolyphony(std::size_t requestedPolyphony) noexcept;
     [[nodiscard]] std::size_t getPolyphony() const noexcept;
     [[nodiscard]] PianoVoiceEngineError noteOn(int midiNote, int velocity) noexcept;
