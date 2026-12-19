@@ -186,6 +186,7 @@ PianoVoiceEngineError PianoVoiceEngine::noteOn(int midiNote, int velocity) noexc
             voice->stringPointers.data(), voice->stringCount),
         std::span<const physics::hammer::StulovFeltConfiguration>(
             voice->feltConfigurations.data(), voice->stringCount),
+        false,
         false);
     if (hammerError != physics::hammer::SharedHammerError::None) {
         clearVoice(*voice);
@@ -256,15 +257,8 @@ float PianoVoiceEngine::processSample() noexcept {
                 if (!stringSample) {
                     failed = true;
                 } else {
-                    for (std::size_t i = 1U; i < voice.stringCount; ++i) {
-                        if (!voice.strings[i].copyStateFromKnownEquivalent(voice.strings[0])) {
-                            failed = true;
-                            break;
-                        }
-                    }
-                    for (std::size_t i = 0U; i < voice.stringCount; ++i) {
-                        courseVelocity += stringSample.velocityMPerSecond;
-                    }
+                    courseVelocity = stringSample.velocityMPerSecond *
+                        static_cast<float>(voice.stringCount);
                 }
             } else {
                 for (std::size_t i = 0U; i < voice.stringCount; ++i) {
@@ -288,9 +282,6 @@ float PianoVoiceEngine::processSample() noexcept {
             if (voice.hammer.usesEquivalentStringFastPath()) {
                 failed = voice.strings[0].scaleState(damperAmplitudePerSample_) !=
                     physics::string::StringModalError::None;
-                for (std::size_t i = 1U; !failed && i < voice.stringCount; ++i) {
-                    failed = !voice.strings[i].copyStateFromKnownEquivalent(voice.strings[0]);
-                }
             } else {
                 for (std::size_t i = 0U; i < voice.stringCount; ++i) {
                     if (voice.strings[i].scaleState(damperAmplitudePerSample_) !=
