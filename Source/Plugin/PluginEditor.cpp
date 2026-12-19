@@ -222,7 +222,7 @@ void PhysicalPianoAudioProcessorEditor::timerCallback() {
 
     const float currentPeak = processor_.getLastOutputPeak();
     peakHold_ = std::max(currentPeak, peakHold_ * 0.90F);
-    const float masterGain = masterVolumeSlider_.getValue();
+    const float masterGain = static_cast<float>(masterVolumeSlider_.getValue());
     const juce::String line1 =
         engineText + " | SR " + rateText + " | BLOCK " + blockText + " | 64 VOICES";
     const juce::String line2 =
