@@ -335,7 +335,7 @@ void testInteriorProjectionKernels() {
 void testAvx2AndFma3KernelTimings() {
     using namespace physical_piano::physics::string::detail;
     if (!cpuSupportsAvx2()) {
-        std::cout << "SIMD_BENCH AVX2 unavailable; benchmark skipped.\\n";
+        std::cout << "SIMD_BENCH AVX2 unavailable; benchmark skipped.\n";
         return;
     }
 
@@ -396,25 +396,39 @@ void testAvx2AndFma3KernelTimings() {
     });
 
     const auto avx2Result = benchmark([&](auto& displacement, auto& velocity) {
-        const bool ok = advanceModesAVX2(
+        static_cast<void>(advanceModesAVX2(
             modeCount, 0.0F, displacement.data(), velocity.data(),
             omegaSquared.data(), nullptr, damping.data(), cosine.data(),
-            sineOverFrequency.data(), nullptr);
-        expect(ok, "AVX2 microbenchmark kernel completes every iteration");
+            sineOverFrequency.data(), nullptr));
     });
+
+    auto avx2CheckDisplacement = initialDisplacement;
+    auto avx2CheckVelocity = initialVelocity;
+    expect(advanceModesAVX2(
+               modeCount, 0.0F, avx2CheckDisplacement.data(), avx2CheckVelocity.data(),
+               omegaSquared.data(), nullptr, damping.data(), cosine.data(),
+               sineOverFrequency.data(), nullptr),
+           "AVX2 microbenchmark kernel accepts valid aligned arrays");
 
     double fma3Nanoseconds = 0.0;
     float fma3FinalState = 0.0F;
     if (cpuSupportsAvx2Fma()) {
         const auto fma3Result = benchmark([&](auto& displacement, auto& velocity) {
-            const bool ok = advanceModesAVX2FMA(
+            static_cast<void>(advanceModesAVX2FMA(
                 modeCount, 0.0F, displacement.data(), velocity.data(),
                 omegaSquared.data(), nullptr, damping.data(), cosine.data(),
-                sineOverFrequency.data(), nullptr);
-            expect(ok, "FMA3 microbenchmark kernel completes every iteration");
+                sineOverFrequency.data(), nullptr));
         });
         fma3Nanoseconds = fma3Result.first;
         fma3FinalState = fma3Result.second;
+
+        auto fmaCheckDisplacement = initialDisplacement;
+        auto fmaCheckVelocity = initialVelocity;
+        expect(advanceModesAVX2FMA(
+                   modeCount, 0.0F, fmaCheckDisplacement.data(), fmaCheckVelocity.data(),
+                   omegaSquared.data(), nullptr, damping.data(), cosine.data(),
+                   sineOverFrequency.data(), nullptr),
+               "FMA3 microbenchmark kernel accepts valid aligned arrays");
     }
 
     expect(std::isfinite(scalarResult.second) && std::isfinite(avx2Result.second),
@@ -434,7 +448,7 @@ void testAvx2AndFma3KernelTimings() {
         std::cout << " fma3=unavailable";
     }
     std::cout << " state_guard=" << scalarResult.second + avx2Result.second +
-        fma3FinalState << '\\n';
+        fma3FinalState << '\n';
 }
 
 void testAlignedStructureOfArrays() {
