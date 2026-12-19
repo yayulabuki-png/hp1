@@ -218,7 +218,10 @@ void testAllocationFreeRenderingAndBlockLoad() {
                 trackAllocations.store(false, std::memory_order_release);
                 const std::size_t allocations =
                     allocationCount.load(std::memory_order_relaxed);
-                const double totalTimeNs = blockTimesNs[0] + blockTimesNs[1];
+                double totalTimeNs = 0.0;
+                for (const double blockTimeNs : blockTimesNs) {
+                    totalTimeNs += blockTimeNs;
+                }
                 const double averageBlockNs =
                     totalTimeNs / static_cast<double>(repetitions);
                 const double maximumBlockNs =
