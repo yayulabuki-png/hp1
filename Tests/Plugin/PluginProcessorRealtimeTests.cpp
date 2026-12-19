@@ -148,9 +148,9 @@ void testVirtualKeyboardMidiQueue() {
            "virtual middle-C note-on reaches the piano voice engine");
     expect(processor.getVirtualMidiRejectedCount() == 0U,
            "valid virtual keyboard note is not rejected by the voice engine");
-    expect(processor.getLastVirtualMidiNote() == 60,
+    expect(processor.getLastMidiNote() == 60,
            "virtual MIDI diagnostics report middle C");
-    expect(processor.wasLastVirtualMidiNoteOn(),
+    expect(processor.wasLastMidiNoteOn(),
            "virtual MIDI diagnostics report the note-on state");
     expect(std::isfinite(processor.getLastOutputPeak()),
            "virtual keyboard callback reports a finite output peak");
@@ -169,7 +169,7 @@ void testVirtualKeyboardMidiQueue() {
            "audio callback consumes virtual note-off");
     expect(processor.getVirtualMidiNoteOffCount() == 1U,
            "virtual note-off reaches the piano voice engine");
-    expect(!processor.wasLastVirtualMidiNoteOn(),
+    expect(!processor.wasLastMidiNoteOn(),
            "virtual MIDI diagnostics report note-off after key release");
 
     expect(processor.enqueueVirtualMidiAllNotesOff(),

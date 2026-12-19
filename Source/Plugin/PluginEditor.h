@@ -43,6 +43,7 @@ private:
     juce::ComboBox outputBitsSelector_;
     juce::TextButton midiResetButton_{"MIDI RESET"};
     juce::TextButton audioSettingsButton_{"AUDIO SETUP"};
+    float peakHold_{};
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
         outputBitsAttachment_;

@@ -42,9 +42,9 @@ PhysicalPianoAudioProcessorEditor::PhysicalPianoAudioProcessorEditor(
     lcdLabel_.setColour(juce::Label::backgroundColourId, juce::Colour(0xffb9d4aa));
     lcdLabel_.setColour(juce::Label::textColourId, juce::Colour(0xff233723));
     lcdLabel_.setColour(juce::Label::outlineColourId, juce::Colour(0xff708a61));
-    lcdLabel_.setFont(juce::Font(juce::FontOptions(12.0f)));
+    lcdLabel_.setFont(juce::Font(juce::FontOptions(11.0f)));
     lcdLabel_.setJustificationType(juce::Justification::centredLeft);
-    lcdLabel_.setBorderSize(juce::BorderSize<int>(7, 10, 7, 10));
+    lcdLabel_.setBorderSize(juce::BorderSize<int>(5, 9, 5, 9));
     lcdLabel_.setText("ENGINE: INITIALISING\nMIDI: WAITING FOR INPUT\nOUTPUT: -INF dBFS",
                       juce::dontSendNotification);
     addAndMakeVisible(lcdLabel_);
@@ -220,6 +220,8 @@ void PhysicalPianoAudioProcessorEditor::timerCallback() {
             lastNoteText += " V" + juce::String(processor_.getLastMidiVelocity());
     }
 
+    const float currentPeak = processor_.getLastOutputPeak();
+    peakHold_ = std::max(currentPeak, peakHold_ * 0.90F);
     const float masterGain = masterVolumeSlider_.getValue();
     const juce::String line1 =
         engineText + " | SR " + rateText + " | BLOCK " + blockText + " | 64 VOICES";
@@ -235,7 +237,7 @@ void PhysicalPianoAudioProcessorEditor::timerCallback() {
         " | RESET " +
         juce::String(static_cast<juce::int64>(processor_.getMidiResetCount()));
     const juce::String line3 =
-        "OUTPUT " + formatPeakDb(processor_.getLastOutputPeak()) +
+        "OUTPUT " + formatPeakDb(peakHold_) +
         " | MASTER " + formatMasterGain(masterGain) +
         " | REJECT " +
         juce::String(static_cast<juce::int64>(processor_.getVirtualMidiRejectedCount())) +
