@@ -398,9 +398,9 @@ void testFiniteWidthModalProjectionAndEndClipping() {
     }
 
     constexpr std::size_t modeIndex = 30U;
-    constexpr double interiorHalfWidthM = 0.010;
+    constexpr float interiorHalfWidthM = 0.010F;
     const double pointProjection =
-        a0Model.getModeForceProjection(modeIndex, 0.0);
+        a0Model.getModeForceProjection(modeIndex, 0.0F);
     const double waveNumber =
         static_cast<double>(modeIndex + 1U) * pi /
         a0Parameters.speakingLengthM;
@@ -451,7 +451,7 @@ void testFiniteWidthModalProjectionAndEndClipping() {
         return;
     }
 
-    constexpr double clippedHalfWidthM = 0.005;
+    constexpr float clippedHalfWidthM = 0.005F;
     const double strikePositionM =
         c8Record->hammerStrikeDistanceFromNearEndM;
     const double clippedRightM = strikePositionM + clippedHalfWidthM;
@@ -469,11 +469,11 @@ void testFiniteWidthModalProjectionAndEndClipping() {
                "clipped window is normalized across the remaining string span");
 
     const auto negativeWidth =
-        c8Model.processSample(1.0, -1.0e-6);
+        c8Model.processSample(1.0F, -1.0e-6F);
     expect(negativeWidth.error == StringModalError::InvalidContactWidth,
            "negative contact half-width is rejected");
     const auto nonFiniteWidth = c8Model.processSample(
-        1.0, std::numeric_limits<double>::quiet_NaN());
+        1.0F, std::numeric_limits<float>::quiet_NaN());
     expect(nonFiniteWidth.error == StringModalError::InvalidContactWidth,
            "non-finite contact half-width is rejected");
     expect(c8Model.isFinite(),
@@ -617,9 +617,9 @@ void testModalStateScalingForDamperSurrogate() {
     expectNear(model.getStoredEnergyJ(), before * 0.25,
                std::max(1.0e-20, before * 1.0e-12),
                "halving modal displacement and velocity quarters energy");
-    expect(model.scaleState(-0.1) == StringModalError::InvalidStateScale,
+    expect(model.scaleState(-0.1F) == StringModalError::InvalidStateScale,
            "negative state multiplier is rejected");
-    expect(model.scaleState(1.1) == StringModalError::InvalidStateScale,
+    expect(model.scaleState(1.1F) == StringModalError::InvalidStateScale,
            "state multiplier above unity is rejected");
     expect(model.isFinite(), "invalid scaling does not corrupt modal state");
 }
@@ -662,7 +662,7 @@ void testInvalidConfigurationAndForceAreRejected() {
            "valid configuration succeeds after invalid configurations");
 
     const auto badForce =
-        model.processSample(std::numeric_limits<double>::infinity());
+        model.processSample(std::numeric_limits<float>::infinity());
     expect(badForce.error == StringModalError::NonFiniteForce,
            "non-finite applied force is rejected");
     expect(model.isFinite(),
