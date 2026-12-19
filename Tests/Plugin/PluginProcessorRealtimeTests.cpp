@@ -101,7 +101,7 @@ int failures = 0;
 void expect(bool condition, const char* message) {
     if (!condition) {
         ++failures;
-        std::cerr << "FAIL: " << message << '\\n';
+        std::cerr << "FAIL: " << message << '\n';
     }
 }
 
@@ -187,6 +187,8 @@ void testFullProcessorCallback() {
                    "full processBlock callback performs zero allocations during sustained rendering");
             expect(finiteOutput,
                    "full processBlock output remains finite");
+            expect(maximumBudgetPct <= 100.0,
+                   "full processBlock maximum measured time stays within the audio deadline");
 
             std::cout << "PLUGIN_RT_LOAD polyphony=" << polyphony
                       << " block=" << blockSize
@@ -197,7 +199,7 @@ void testFullProcessorCallback() {
                       << " max_budget_pct=" << maximumBudgetPct
                       << " note_on_allocations=" << noteAllocations
                       << " callback_allocations=" << callbackAllocations
-                      << '\\n';
+                      << '\n';
         }
         processor.releaseResources();
     }
@@ -207,9 +209,9 @@ void testFullProcessorCallback() {
 int main() {
     testFullProcessorCallback();
     if (failures != 0) {
-        std::cerr << failures << " plugin real-time test(s) failed.\\n";
+        std::cerr << failures << " plugin real-time test(s) failed.\n";
         return 1;
     }
-    std::cout << "Full JUCE processBlock allocation and timing checks passed.\\n";
+    std::cout << "Full JUCE processBlock allocation and timing checks passed.\n";
     return 0;
 }
