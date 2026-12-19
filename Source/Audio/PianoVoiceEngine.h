@@ -30,7 +30,9 @@ public:
     static constexpr float prototypeHammerMassKg = 0.010F;
     static constexpr float prototypeMaximumHammerVelocityMPerSecond = 0.15F;
     static constexpr float damperTimeConstantSeconds = 0.080F;
-    static constexpr float stringVelocityToAudioGain = 0.02F;
+    // Provisional observation-velocity gain raised after the first real MIDI-level check.
+    // Master volume provides user control; the plugin output stage applies soft limiting.
+    static constexpr float stringVelocityToAudioGain = 0.80F;
     PianoVoiceEngine() = default;
     [[nodiscard]] PianoVoiceEngineError prepare(double sampleRateHz,
         std::size_t requestedModeCount = defaultModeCount,
