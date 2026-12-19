@@ -756,8 +756,10 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
             bool collapsedOk = static_cast<bool>(collapsedRepresentative);
             float collapsedVelocity = 0.0F;
             if (collapsedOk) {
-                collapsedVelocity = collapsedRepresentative.velocityMPerSecond *
-                    static_cast<float>(collapsedFixture.models.size());
+                for (std::size_t index = 0U;
+                     index < collapsedFixture.models.size(); ++index) {
+                    collapsedVelocity += collapsedRepresentative.velocityMPerSecond;
+                }
                 collapsedOk = collapsedFixture.models[0].scaleState(damperScale) ==
                     physical_piano::physics::string::StringModalError::None;
             }
