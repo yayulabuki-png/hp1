@@ -146,6 +146,8 @@ void testVirtualKeyboardMidiQueue() {
            "audio callback consumes the virtual keyboard event");
     expect(processor.getVirtualMidiNoteOnCount() == 1U,
            "virtual middle-C note-on reaches the piano voice engine");
+    expect(processor.getActiveVoiceCount() == 1,
+           "LCD voice activity diagnostic reports the sounding note");
     expect(processor.getVirtualMidiRejectedCount() == 0U,
            "valid virtual keyboard note is not rejected by the voice engine");
     expect(processor.getLastMidiNote() == 60,
@@ -179,6 +181,8 @@ void testVirtualKeyboardMidiQueue() {
            "audio callback consumes the MIDI reset event");
     expect(processor.getMidiResetCount() == 1U,
            "MIDI reset clears all active voices on the audio thread");
+    expect(processor.getActiveVoiceCount() == 0,
+           "LCD voice activity diagnostic returns to zero after MIDI reset");
     expect(processor.getCurrentCallbackBlockSize() == blockSize,
            "callback block-size diagnostics remain current after reset");
 

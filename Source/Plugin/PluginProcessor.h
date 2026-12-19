@@ -36,6 +36,7 @@ public:
     [[nodiscard]] int getPreparedMaximumBlockSize() const noexcept;
     [[nodiscard]] int getCurrentCallbackBlockSize() const noexcept;
     [[nodiscard]] bool isEngineReady() const noexcept;
+    [[nodiscard]] int getActiveVoiceCount() const noexcept;
     [[nodiscard]] int getEnginePrepareErrorCode() const noexcept;
 
     // Message-thread producers use this bounded queue. The audio callback is
@@ -94,6 +95,7 @@ private:
     std::atomic<int> preparedMaximumBlockSize_{0};
     std::atomic<int> currentCallbackBlockSize_{0};
     std::atomic<bool> engineReady_{false};
+    std::atomic<int> activeVoiceCount_{0};
     std::atomic<int> enginePrepareErrorCode_{0};
 
     // Single producer: GUI/message thread. Single consumer: audio thread.

@@ -55,6 +55,10 @@ bool PhysicalPianoAudioProcessor::isEngineReady() const noexcept {
     return engineReady_.load(std::memory_order_relaxed);
 }
 
+int PhysicalPianoAudioProcessor::getActiveVoiceCount() const noexcept {
+    return activeVoiceCount_.load(std::memory_order_relaxed);
+}
+
 int PhysicalPianoAudioProcessor::getEnginePrepareErrorCode() const noexcept {
     return enginePrepareErrorCode_.load(std::memory_order_relaxed);
 }
@@ -196,6 +200,7 @@ void PhysicalPianoAudioProcessor::prepareToPlay(
         maximumExpectedSamplesPerBlock, std::memory_order_relaxed);
     currentCallbackBlockSize_.store(0, std::memory_order_relaxed);
     enginePrepareErrorCode_.store(static_cast<int>(error), std::memory_order_relaxed);
+    activeVoiceCount_.store(0, std::memory_order_relaxed);
     engineReady_.store(error == physical_piano::audio::PianoVoiceEngineError::None,
                        std::memory_order_release);
 
@@ -210,6 +215,7 @@ void PhysicalPianoAudioProcessor::releaseResources() {
     preparedMaximumBlockSize_.store(0, std::memory_order_relaxed);
     currentCallbackBlockSize_.store(0, std::memory_order_relaxed);
     engineReady_.store(false, std::memory_order_release);
+    activeVoiceCount_.store(0, std::memory_order_relaxed);
 }
 
 bool PhysicalPianoAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -225,8 +231,10 @@ void PhysicalPianoAudioProcessor::processBlockImpl(
     lastOutputPeak_.store(0.0F, std::memory_order_relaxed);
     currentCallbackBlockSize_.store(buffer.getNumSamples(), std::memory_order_relaxed);
 
-    if (!voiceEngine_.isPrepared())
+    if (!voiceEngine_.isPrepared()) {
+        activeVoiceCount_.store(0, std::memory_order_relaxed);
         return;
+    }
 
     masterGainSmoother_.setTargetValue(
         masterGainValue_->load(std::memory_order_relaxed));
@@ -336,6 +344,8 @@ void PhysicalPianoAudioProcessor::processBlockImpl(
     }
 
     renderRange(renderedUntil, sampleCount);
+    activeVoiceCount_.store(
+        static_cast<int>(voiceEngine_.getActiveVoiceCount()), std::memory_order_relaxed);
     lastOutputPeak_.store(blockPeak, std::memory_order_relaxed);
 }
 
