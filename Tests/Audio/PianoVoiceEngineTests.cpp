@@ -1,5 +1,6 @@
 #include "../../Source/Audio/PianoVoiceEngine.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 static_assert(sizeof(physical_piano::audio::PianoVoiceEngine) <= 256U,
@@ -95,6 +96,44 @@ void testFixed64PolyphonyAndVoiceStealing() {
            "128-voice preparation is rejected");
 }
 
+void testPerKeyHammerTemplatesRebindAcrossAllVoices() {
+    using namespace physical_piano::audio;
+
+    PianoVoiceEngine engine;
+    expect(engine.prepare(48000.0, 8U, 64U) == PianoVoiceEngineError::None,
+           "per-key hammer prototypes prepare for all 88 note templates");
+
+    // Exercise a different key template in every slot. This covers varying
+    // string counts and ensures each copied hammer rebinds to its own strings.
+    for (int midiNote = 21; midiNote < 85; ++midiNote) {
+        expect(engine.noteOn(midiNote, 88) == PianoVoiceEngineError::None,
+               "prebuilt hammer prototype binds to its independent voice strings");
+    }
+    expect(engine.getActiveVoiceCount() == 64U,
+           "64 different piano keys can start simultaneously from note templates");
+
+    for (int sample = 0; sample < 512; ++sample) {
+        const float output = engine.processSample();
+        expect(std::isfinite(output),
+               "64 voices started from copied hammer prototypes render finite output");
+    }
+    expect(engine.isFinite(),
+           "all per-key hammer prototype voices remain numerically finite");
+
+    engine.reset();
+    expect(engine.getActiveVoiceCount() == 0U,
+           "voice reset clears all rebound hammer/string state");
+
+    expect(engine.noteOn(60, 104) == PianoVoiceEngineError::None,
+           "a released voice slot can reuse a prebuilt C4 hammer prototype");
+    for (int sample = 0; sample < 256; ++sample) {
+        expect(std::isfinite(engine.processSample()),
+               "reused hammer prototype renders finite output");
+    }
+    expect(engine.isFinite(),
+           "reused hammer prototype leaves the engine in a finite state");
+}
+
 void testInvalidMidiInputsAreRejected() {
     using namespace physical_piano::audio;
     PianoVoiceEngine engine;
@@ -127,6 +166,7 @@ int main() {
     testMidiNoteOnRendersAndNoteOffDamps();
     testSustainPedalAndRepeatedNotes();
     testFixed64PolyphonyAndVoiceStealing();
+    testPerKeyHammerTemplatesRebindAcrossAllVoices();
     testInvalidMidiInputsAreRejected();
     if (failures != 0) {
         std::cerr << failures << " voice-engine test(s) failed.\n";

@@ -163,6 +163,38 @@ SharedHammerError SharedHammerUnisonCoupler::prepare(
     return SharedHammerError::None;
 }
 
+bool SharedHammerUnisonCoupler::rebindEquivalentStrings(
+    std::span<physical_piano::physics::string::StringModalModel* const> strings) noexcept {
+    if (!prepared_ || strings.empty() || strings.size() != stringCount_) {
+        return false;
+    }
+
+    for (std::size_t index = 0U; index < strings.size(); ++index) {
+        const auto* candidate = strings[index];
+        const auto* templateModel = strings_[index];
+        if (candidate == nullptr || templateModel == nullptr ||
+            candidate == templateModel || !candidate->isPrepared() ||
+            candidate->getActiveModeCount() != templateModel->getActiveModeCount() ||
+            std::abs(candidate->getSampleRateHz() - sampleRateHz_) >
+                std::max(1.0e-6F, sampleRateHz_ * 1.0e-6F)) {
+            return false;
+        }
+        for (std::size_t previous = 0U; previous < index; ++previous) {
+            if (strings[previous] == candidate) {
+                return false;
+            }
+        }
+    }
+
+    // Coefficients and zero-state initialization are copied from the exact
+    // immutable NoteTemplate. Only pointer ownership changes for this voice.
+    for (std::size_t index = 0U; index < strings.size(); ++index) {
+        strings_[index] = strings[index];
+    }
+    active_ = false;
+    return true;
+}
+
 SharedHammerError SharedHammerUnisonCoupler::trigger(
     float initialHammerVelocityMPerSecond) noexcept {
     if (!prepared_) {

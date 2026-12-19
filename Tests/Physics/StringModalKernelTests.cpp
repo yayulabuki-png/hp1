@@ -6,8 +6,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <chrono>
 #include <iostream>
 #include <initializer_list>
+#include <utility>
 
 namespace {
 
@@ -330,6 +332,125 @@ void testInteriorProjectionKernels() {
            "AVX2 interior projection rejects non-eight-lane counts");
 }
 
+void testAvx2AndFma3KernelTimings() {
+    using namespace physical_piano::physics::string::detail;
+    if (!cpuSupportsAvx2()) {
+        std::cout << "SIMD_BENCH AVX2 unavailable; benchmark skipped.\n";
+        return;
+    }
+
+    constexpr std::size_t modeCount = 24U; // Current production default.
+    constexpr std::size_t iterations = 50000U;
+    constexpr std::size_t trials = 5U;
+    alignas(32) std::array<float, modeCount> initialDisplacement{};
+    alignas(32) std::array<float, modeCount> initialVelocity{};
+    alignas(32) std::array<float, modeCount> omegaSquared{};
+    alignas(32) std::array<float, modeCount> damping{};
+    alignas(32) std::array<float, modeCount> cosine{};
+    alignas(32) std::array<float, modeCount> sineOverFrequency{};
+
+    for (std::size_t index = 0U; index < modeCount; ++index) {
+        const float lane = static_cast<float>(index + 1U);
+        initialDisplacement[index] = 1.0e-5F * std::sin(lane * 0.17F);
+        initialVelocity[index] = 1.0e-2F * std::cos(lane * 0.11F);
+        omegaSquared[index] = 1.0e6F + lane * 1.0e4F;
+        damping[index] = 0.2F + lane * 0.001F;
+        cosine[index] = 0.99975F;
+        sineOverFrequency[index] = 2.08e-5F;
+    }
+
+    const auto benchmark = [&](auto&& render) {
+        std::array<double, trials> nanosecondsPerKernel{};
+        float finalState = 0.0F;
+        for (std::size_t trial = 0U; trial < trials; ++trial) {
+            auto displacement = initialDisplacement;
+            auto velocity = initialVelocity;
+            const auto start = std::chrono::steady_clock::now();
+            for (std::size_t iteration = 0U; iteration < iterations; ++iteration) {
+                render(displacement, velocity);
+            }
+            const auto finish = std::chrono::steady_clock::now();
+            nanosecondsPerKernel[trial] =
+                std::chrono::duration<double, std::nano>(finish - start).count() /
+                static_cast<double>(iterations);
+            finalState += displacement[trial % modeCount] + velocity[trial % modeCount];
+        }
+        std::sort(nanosecondsPerKernel.begin(), nanosecondsPerKernel.end());
+        return std::pair<double, float>{nanosecondsPerKernel[trials / 2U], finalState};
+    };
+
+    const auto scalarResult = benchmark([&](auto& displacement, auto& velocity) {
+        for (std::size_t index = 0U; index < modeCount; ++index) {
+            const float oldDisplacement = displacement[index];
+            const float oldVelocity = velocity[index];
+            const float slope = oldVelocity + damping[index] * oldDisplacement;
+            displacement[index] =
+                cosine[index] * oldDisplacement +
+                sineOverFrequency[index] * slope;
+            velocity[index] =
+                cosine[index] * oldVelocity -
+                sineOverFrequency[index] *
+                    (damping[index] * oldVelocity +
+                     omegaSquared[index] * oldDisplacement);
+        }
+    });
+
+    const auto avx2Result = benchmark([&](auto& displacement, auto& velocity) {
+        static_cast<void>(advanceModesAVX2(
+            modeCount, 0.0F, displacement.data(), velocity.data(),
+            omegaSquared.data(), nullptr, damping.data(), cosine.data(),
+            sineOverFrequency.data(), nullptr));
+    });
+
+    auto avx2CheckDisplacement = initialDisplacement;
+    auto avx2CheckVelocity = initialVelocity;
+    expect(advanceModesAVX2(
+               modeCount, 0.0F, avx2CheckDisplacement.data(), avx2CheckVelocity.data(),
+               omegaSquared.data(), nullptr, damping.data(), cosine.data(),
+               sineOverFrequency.data(), nullptr),
+           "AVX2 microbenchmark kernel accepts valid aligned arrays");
+
+    double fma3Nanoseconds = 0.0;
+    float fma3FinalState = 0.0F;
+    if (cpuSupportsAvx2Fma()) {
+        const auto fma3Result = benchmark([&](auto& displacement, auto& velocity) {
+            static_cast<void>(advanceModesAVX2FMA(
+                modeCount, 0.0F, displacement.data(), velocity.data(),
+                omegaSquared.data(), nullptr, damping.data(), cosine.data(),
+                sineOverFrequency.data(), nullptr));
+        });
+        fma3Nanoseconds = fma3Result.first;
+        fma3FinalState = fma3Result.second;
+
+        auto fmaCheckDisplacement = initialDisplacement;
+        auto fmaCheckVelocity = initialVelocity;
+        expect(advanceModesAVX2FMA(
+                   modeCount, 0.0F, fmaCheckDisplacement.data(), fmaCheckVelocity.data(),
+                   omegaSquared.data(), nullptr, damping.data(), cosine.data(),
+                   sineOverFrequency.data(), nullptr),
+               "FMA3 microbenchmark kernel accepts valid aligned arrays");
+    }
+
+    expect(std::isfinite(scalarResult.second) && std::isfinite(avx2Result.second),
+           "scalar and AVX2 benchmark states remain finite");
+    if (cpuSupportsAvx2Fma()) {
+        expect(std::isfinite(fma3FinalState),
+               "FMA3 benchmark state remains finite");
+    }
+
+    std::cout << "SIMD_BENCH modes=" << modeCount
+              << " iterations=" << iterations
+              << " scalar_ns_per_kernel=" << scalarResult.first
+              << " avx2_ns_per_kernel=" << avx2Result.first;
+    if (cpuSupportsAvx2Fma()) {
+        std::cout << " fma3_ns_per_kernel=" << fma3Nanoseconds;
+    } else {
+        std::cout << " fma3=unavailable";
+    }
+    std::cout << " state_guard=" << scalarResult.second + avx2Result.second +
+        fma3FinalState << '\n';
+}
+
 void testAlignedStructureOfArrays() {
     using physical_piano::physics::string::StringModalModel;
     expect(alignof(StringModalModel) >= 32U,
@@ -444,6 +565,7 @@ int main() {
     testFmaKernelMatchesScalarReference();
     testObservationReductionKernels();
     testInteriorProjectionKernels();
+    testAvx2AndFma3KernelTimings();
     if (failures != 0) {
         std::cerr << failures << " modal-kernel test(s) failed.\n";
         return 1;

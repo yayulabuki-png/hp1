@@ -58,6 +58,7 @@ private:
         std::array<physics::hammer::StulovFeltConfiguration, maximumStringsPerCourse> feltConfigurations{};
         std::array<float, maximumStringsPerCourse> compressionScalesM{};
         physics::hammer::StulovFeltPowerTable feltPowerTable{};
+        physics::hammer::SharedHammerUnisonCoupler hammerPrototype{};
         float crownRadiusM{};
         std::size_t stringCount{};
         bool prepared{};
@@ -65,8 +66,6 @@ private:
     struct Voice final {
         std::array<physics::string::StringModalModel, maximumStringsPerCourse> strings{};
         std::array<physics::string::StringModalModel*, maximumStringsPerCourse> stringPointers{};
-        std::array<physics::hammer::StulovFeltConfiguration, maximumStringsPerCourse> feltConfigurations{};
-        std::array<float, maximumStringsPerCourse> compressionScalesM{};
         physics::hammer::SharedHammerUnisonCoupler hammer{};
         std::uint64_t startOrder{};
         std::size_t stringCount{};

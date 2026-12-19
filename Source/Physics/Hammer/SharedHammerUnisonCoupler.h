@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <span>
 
+namespace physical_piano::audio { class PianoVoiceEngine; }
+
 namespace physical_piano::physics::hammer {
 
 enum class SharedHammerError {
@@ -93,6 +95,13 @@ public:
     [[nodiscard]] bool isFinite() const noexcept;
 
 private:
+    friend class ::physical_piano::audio::PianoVoiceEngine;
+
+    // Internal fast path for exact clones of a validated immutable note
+    // template. Only PianoVoiceEngine owns this clone/rebind relationship.
+    [[nodiscard]] bool rebindEquivalentStrings(
+        std::span<physical_piano::physics::string::StringModalModel* const> strings) noexcept;
+
     [[nodiscard]] float normalizedCompression(
         std::size_t stringIndex,
         float hammerPositionM,
