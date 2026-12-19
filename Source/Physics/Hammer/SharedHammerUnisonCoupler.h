@@ -69,7 +69,8 @@ public:
         std::span<const float> compressionScalesM,
         std::span<physical_piano::physics::string::StringModalModel* const> strings,
         std::span<const StulovFeltConfiguration> feltConfigurations,
-        bool enableEnergyDiagnostics = true) noexcept;
+        bool enableEnergyDiagnostics = true,
+        bool mirrorEquivalentStringStates = true) noexcept;
 
     [[nodiscard]] SharedHammerError trigger(
         float initialHammerVelocityMPerSecond) noexcept;
@@ -115,6 +116,7 @@ private:
     bool active_{};
     bool energyDiagnosticsEnabled_{true};
     bool equivalentStringFastPath_{};
+    bool mirrorEquivalentStringStates_{true};
 };
 
 } // namespace physical_piano::physics::hammer
