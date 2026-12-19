@@ -459,7 +459,7 @@ void testOneHammerCouplesThreeIndependentStrings() {
 
     SharedHammerUnisonCoupler coupler;
     expect(coupler.prepare(
-               0.010,
+               0.010F,
                fixture.crownRadiusM,
                std::span<const float>(
                    fixture.compressionScalesM.data(),
@@ -861,13 +861,13 @@ void testSharedHammerRejectsInvalidConfiguration() {
             fixture.compressionScalesM.size());
 
     expect(coupler.prepare(
-               0.01, -0.001, scaleSpan, stringSpan, feltSpan) ==
+               0.01F, -0.001F, scaleSpan, stringSpan, feltSpan) ==
                SharedHammerError::InvalidCrownRadius,
            "negative crown radius is rejected");
     auto invalidScales = fixture.compressionScalesM;
     invalidScales[1] = 0.0F;
     expect(coupler.prepare(
-               0.01, fixture.crownRadiusM,
+               0.01F, fixture.crownRadiusM,
                std::span<const float>(invalidScales.data(), invalidScales.size()),
                stringSpan, feltSpan) ==
                SharedHammerError::InvalidCompressionScale,
@@ -886,8 +886,8 @@ void testSharedHammerRejectsInvalidConfiguration() {
     const std::array<physical_piano::physics::string::StringModalModel*, 2U>
         duplicateStrings{fixture.pointers[0], fixture.pointers[0]};
     expect(coupler.prepare(
-               0.01,
-               0.001,
+               0.01F,
+               0.001F,
                std::span<physical_piano::physics::string::StringModalModel* const>(
                    duplicateStrings.data(), duplicateStrings.size()),
                feltSpan.first(2U)) == SharedHammerError::InvalidStringPointer,
@@ -896,7 +896,7 @@ void testSharedHammerRejectsInvalidConfiguration() {
     expect(coupler.prepare(0.01F, 0.001F, stringSpan, feltSpan) ==
                SharedHammerError::None,
            "valid shared hammer configuration succeeds after invalid inputs");
-    expect(coupler.trigger(0.0) == SharedHammerError::InvalidInitialVelocity,
+    expect(coupler.trigger(0.0F) == SharedHammerError::InvalidInitialVelocity,
            "zero initial hammer velocity is rejected");
     expect(!coupler.isActive(),
            "invalid hammer trigger does not activate the coupler");
