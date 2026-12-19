@@ -554,17 +554,20 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
 
     auto diagnosticFixture = makeThreeStringFixture();
     auto runtimeFixture = makeThreeStringFixture();
+    auto collapsedFixture = makeThreeStringFixture();
     diagnosticFixture.rebindPointers();
     runtimeFixture.rebindPointers();
-    expect(diagnosticFixture.valid && runtimeFixture.valid,
+    collapsedFixture.rebindPointers();
+    expect(diagnosticFixture.valid && runtimeFixture.valid && collapsedFixture.valid,
            "paired fixtures prepare for diagnostic-path equivalence");
-    if (!diagnosticFixture.valid || !runtimeFixture.valid) {
+    if (!diagnosticFixture.valid || !runtimeFixture.valid || !collapsedFixture.valid) {
         return;
     }
 
     const auto prepareCoupler = [](SharedHammerUnisonCoupler& coupler,
                                    ThreeStringFixture& fixture,
-                                   bool diagnostics) {
+                                   bool diagnostics,
+                                   bool mirrorEquivalentStringStates) {
         return coupler.prepare(
             0.010,
             fixture.crownRadiusM,
@@ -575,41 +578,65 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
                 fixture.pointers.data(), fixture.pointers.size()),
             std::span<const physical_piano::physics::hammer::StulovFeltConfiguration>(
                 fixture.felt.data(), fixture.felt.size()),
-            diagnostics);
+            diagnostics,
+            mirrorEquivalentStringStates);
     };
 
     SharedHammerUnisonCoupler diagnosticCoupler;
     SharedHammerUnisonCoupler runtimeCoupler;
-    expect(prepareCoupler(diagnosticCoupler, diagnosticFixture, true) ==
+    SharedHammerUnisonCoupler collapsedCoupler;
+    expect(prepareCoupler(diagnosticCoupler, diagnosticFixture, true, true) ==
                SharedHammerError::None,
            "diagnostic hammer prepares");
-    expect(prepareCoupler(runtimeCoupler, runtimeFixture, false) ==
+    expect(prepareCoupler(runtimeCoupler, runtimeFixture, false, true) ==
                SharedHammerError::None,
-           "real-time hammer prepares with energy diagnostics disabled");
-    if (!diagnosticCoupler.isPrepared() || !runtimeCoupler.isPrepared()) {
+           "real-time hammer prepares with state mirroring enabled");
+    expect(prepareCoupler(collapsedCoupler, collapsedFixture, false, false) ==
+               SharedHammerError::None,
+           "private voice path prepares with representative-only state updates");
+    if (!diagnosticCoupler.isPrepared() || !runtimeCoupler.isPrepared() ||
+        !collapsedCoupler.isPrepared()) {
         return;
     }
     expect(!diagnosticCoupler.usesEquivalentStringFastPath(),
            "energy-diagnostic reference retains independent string transitions");
     expect(runtimeCoupler.usesEquivalentStringFastPath(),
            "identical runtime unison strings select the representative-state path");
+    expect(collapsedCoupler.usesEquivalentStringFastPath(),
+           "collapsed private voice course retains the exact-equivalence fast path");
 
     expect(diagnosticCoupler.trigger(0.15) == SharedHammerError::None &&
-               runtimeCoupler.trigger(0.15) == SharedHammerError::None,
+               runtimeCoupler.trigger(0.15) == SharedHammerError::None &&
+               collapsedCoupler.trigger(0.15) == SharedHammerError::None,
            "both hammer instances receive identical initial strikes");
 
     for (int sampleIndex = 0;
          sampleIndex < 1500 &&
-             diagnosticCoupler.isActive() && runtimeCoupler.isActive();
+             diagnosticCoupler.isActive() && runtimeCoupler.isActive() &&
+             collapsedCoupler.isActive();
          ++sampleIndex) {
         const auto diagnostic = diagnosticCoupler.processSample();
         const auto runtime = runtimeCoupler.processSample();
-        expect(static_cast<bool>(diagnostic) && static_cast<bool>(runtime),
+        const auto collapsed = collapsedCoupler.processSample();
+        expect(static_cast<bool>(diagnostic) && static_cast<bool>(runtime) &&
+                   static_cast<bool>(collapsed),
                "diagnostic and real-time paths both advance successfully");
-        if (!diagnostic || !runtime) {
+        if (!diagnostic || !runtime || !collapsed) {
             break;
         }
 
+        expectNear(collapsed.hammerPositionM, diagnostic.hammerPositionM,
+                   1.0e-14,
+                   "collapsed course preserves hammer position");
+        expectNear(collapsed.hammerVelocityMPerSecond,
+                   diagnostic.hammerVelocityMPerSecond,
+                   1.0e-14,
+                   "collapsed course preserves hammer velocity");
+        expectNear(collapsed.totalContactForceN, diagnostic.totalContactForceN,
+                   std::max(1.0e-10, diagnostic.totalContactForceN * 1.0e-12),
+                   "collapsed course preserves total contact force");
+        expect(collapsed.activeContactCount == diagnostic.activeContactCount,
+               "collapsed course preserves active contact count");
         expectNear(runtime.hammerPositionM, diagnostic.hammerPositionM,
                    1.0e-14,
                    "disabling diagnostics preserves hammer position");
@@ -641,6 +668,15 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
                        diagnostic.stringObservationVelocitiesMPerSecond[index],
                        1.0e-14,
                        "real-time result returns the same string observation velocity");
+            expectNear(collapsed.stringContactForcesN[index],
+                       diagnostic.stringContactForcesN[index],
+                       std::max(1.0e-10,
+                                diagnostic.stringContactForcesN[index] * 1.0e-12),
+                       "collapsed course preserves per-string contact force");
+            expectNear(collapsed.stringObservationVelocitiesMPerSecond[index],
+                       diagnostic.stringObservationVelocitiesMPerSecond[index],
+                       1.0e-14,
+                       "collapsed course repeats representative observation for every string");
             expectNear(
                 runtimeFixture.models[index].getObservationDisplacementM(),
                 diagnosticFixture.models[index].getObservationDisplacementM(),
@@ -654,12 +690,21 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
             if (index > 0U) {
                 expect(runtimeFixture.models[index].hasSamePreparedConfigurationAndState(
                            runtimeFixture.models[0]),
-                       "representative modal state remains synchronized across unison strings");
+                       "mirrored runtime modal state remains synchronized across unison strings");
+                expectNear(collapsedFixture.models[index].getObservationDisplacementM(),
+                           0.0, 1.0e-15,
+                           "collapsed path leaves redundant modal displacement storage untouched");
+                expectNear(collapsedFixture.models[index].getObservationVelocityMPerSecond(),
+                           0.0, 1.0e-15,
+                           "collapsed path leaves redundant modal velocity storage untouched");
             }
         }
+        expect(collapsedCoupler.isFinite(),
+               "collapsed representative course remains numerically finite");
     }
 
-    if (!diagnosticCoupler.isActive() && !runtimeCoupler.isActive()) {
+    if (!diagnosticCoupler.isActive() && !runtimeCoupler.isActive() &&
+        !collapsedCoupler.isActive()) {
         constexpr float damperScale = 0.9995F;
         for (int sampleIndex = 0; sampleIndex < 256; ++sampleIndex) {
             float diagnosticVelocity = 0.0F;
@@ -706,12 +751,28 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
                 expectNear(runtimeVelocity, diagnosticVelocity, 1.0e-14,
                            "representative free ringing and damper decay preserve the course output");
             }
-            expect(diagnosticOk && runtimeOk,
+            const auto collapsedRepresentative = collapsedFixture.models[0].processSample(
+                0.0F, 0.0F, false, false);
+            bool collapsedOk = static_cast<bool>(collapsedRepresentative);
+            float collapsedVelocity = 0.0F;
+            if (collapsedOk) {
+                collapsedVelocity = collapsedRepresentative.velocityMPerSecond *
+                    static_cast<float>(collapsedFixture.models.size());
+                collapsedOk = collapsedFixture.models[0].scaleState(damperScale) ==
+                    physical_piano::physics::string::StringModalError::None;
+            }
+            diagnosticVelocity = diagnosticVelocity * damperScale;
+            expectNear(collapsedVelocity * damperScale, diagnosticVelocity, 1.0e-14,
+                       "collapsed free ringing and damper decay preserve course output");
+            expect(diagnosticOk && runtimeOk && collapsedOk,
                    "free-ringing and damper state updates remain valid");
             for (std::size_t index = 1U; index < runtimeFixture.models.size(); ++index) {
                 expect(runtimeFixture.models[index].hasSamePreparedConfigurationAndState(
                            runtimeFixture.models[0]),
-                       "free-ringing damper decay keeps equivalent modal states synchronized");
+                       "free-ringing damper decay keeps mirrored modal states synchronized");
+                expectNear(collapsedFixture.models[index].getObservationDisplacementM(),
+                           0.0, 1.0e-15,
+                           "collapsed free-ringing does not update redundant modal state");
             }
         }
     }
