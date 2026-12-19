@@ -26,11 +26,15 @@ $pluginTest = Get-ChildItem -Path . -Recurse -Filter PhysicalPianoPluginRealtime
 
 if (-not $pluginTest) { throw "PhysicalPianoPluginRealtimeTests.exe was not found in the artifact." }
 
-& $pluginTest 2>&1 | Tee-Object -FilePath .\plugin-rt-local.txt
-if ($LASTEXITCODE -ne 0) { throw "Full plugin callback real-time test failed." }
-```
+for ($run = 1; $run -le 3; $run++) {
+    $log = if ($run -eq 1) { ".\plugin-rt-local.txt" } else { ".\plugin-rt-local-$run.txt" }
+    & $pluginTest 2>&1 | Tee-Object -FilePath $log
+    if ($LASTEXITCODE -ne 0) { throw "Full plugin callback real-time test failed on run $run." }
+}
+\`\`\`
 
-4. Repeat the command two more times, saving the output as `plugin-rt-local-2.txt` and `plugin-rt-local-3.txt`. A single pass can be influenced by Windows scheduling and transient background work.
+Running three independent repetitions helps expose timing variation from Windows scheduling and transient background work.
+
 5. Record the system and power configuration alongside the three logs:
 
 ```powershell
