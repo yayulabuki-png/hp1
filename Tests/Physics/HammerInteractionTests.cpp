@@ -761,7 +761,6 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
                 collapsedOk = collapsedFixture.models[0].scaleState(damperScale) ==
                     physical_piano::physics::string::StringModalError::None;
             }
-            diagnosticVelocity = diagnosticVelocity * damperScale;
             expectNear(collapsedVelocity * damperScale, diagnosticVelocity, 1.0e-14,
                        "collapsed free ringing and damper decay preserve course output");
             expect(diagnosticOk && runtimeOk && collapsedOk,
