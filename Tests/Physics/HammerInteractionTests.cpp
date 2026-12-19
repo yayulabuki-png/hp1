@@ -68,21 +68,21 @@ void testHammerCrownGeometryAndKeyInterpolation() {
            "negative MIDI key is rejected");
 
     float width{};
-    expect(HammerCrownModel::contactHalfWidth(0.017, 0.0, width) ==
+    expect(HammerCrownModel::contactHalfWidth(0.017F, 0.0F, width) ==
                HammerCrownError::None,
            "zero indentation geometry is valid");
     expectNear(width, 0.0, 0.0, "zero indentation has zero contact width");
-    expect(HammerCrownModel::contactHalfWidth(0.017, 0.005, width) ==
+    expect(HammerCrownModel::contactHalfWidth(0.017F, 0.005F, width) ==
                HammerCrownError::None,
            "positive indentation geometry is valid");
     expectNear(width, std::sqrt(0.005 * (2.0 * 0.017 - 0.005)),
                1.0e-15, "circular crown contact width matches its equation");
-    expect(HammerCrownModel::contactHalfWidth(0.017, 0.03, width) ==
+    expect(HammerCrownModel::contactHalfWidth(0.017F, 0.03F, width) ==
                HammerCrownError::None,
            "indentation above crown radius is clamped");
     expectNear(width, 0.017, 1.0e-15,
                "clamped half-width does not exceed crown radius");
-    expect(HammerCrownModel::contactHalfWidth(0.017, -0.001, width) ==
+    expect(HammerCrownModel::contactHalfWidth(0.017F, -0.001F, width) ==
                HammerCrownError::InvalidIndentation,
            "negative indentation is rejected");
 }
@@ -237,8 +237,8 @@ void testStulovConstantCompressionMemoryRelaxation() {
                physical_piano::physics::hammer::StulovFeltError::None,
            "Stulov felt configuration prepares");
 
-    constexpr double compression = 0.4;
-    constexpr double timeStep = 0.0001;
+    constexpr float compression = 0.4F;
+    constexpr float timeStep = 0.0001F;
     constexpr int steps = 1000;
     for (int index = 0; index < steps; ++index) {
         expect(felt.advance(compression, compression, timeStep) ==
@@ -264,9 +264,9 @@ void testStulovFirstOrderHoldRampUpdate() {
                physical_piano::physics::hammer::StulovFeltError::None,
            "Stulov felt prepares for FOH ramp test");
 
-    constexpr double u0 = 0.1;
-    constexpr double u1 = 0.2;
-    constexpr double h = 0.001;
+    constexpr float u0 = 0.1F;
+    constexpr float u1 = 0.2F;
+    constexpr float h = 0.001F;
     const double ratio = h / configuration.relaxationTimeSeconds;
     const double decay = std::exp(-ratio);
     const double g0 = std::pow(u0, configuration.compressionExponent);
@@ -291,9 +291,9 @@ void testStulovSmallStepRampIsStable() {
                physical_piano::physics::hammer::StulovFeltError::None,
            "Stulov felt prepares for a very small time-step test");
 
-    constexpr double u0 = 0.2;
-    constexpr double u1 = 0.5;
-    constexpr double h = 1.0e-12;
+    constexpr float u0 = 0.2F;
+    constexpr float u1 = 0.5F;
+    constexpr float h = 1.0e-12F;
     const double ratio = h / configuration.relaxationTimeSeconds;
     const double rampWeight = ratio *
         (0.5 + ratio * (-1.0 / 6.0 +
@@ -320,8 +320,8 @@ void testStulovForceAndDissipationRemainNonnegative() {
                physical_piano::physics::hammer::StulovFeltError::None,
            "Stulov felt prepares for passivity test");
 
-    constexpr std::array<double, 8U> compressionPath{
-        0.0, 0.05, 0.1, 0.2, 0.4, 0.7, 0.3, 0.0
+    constexpr std::array<float, 8U> compressionPath{
+        0.0F, 0.05F, 0.1F, 0.2F, 0.4F, 0.7F, 0.3F, 0.0F
     };
 
     for (std::size_t index = 0U; index + 1U < compressionPath.size(); ++index) {
@@ -338,12 +338,12 @@ void testStulovForceAndDissipationRemainNonnegative() {
         }
         expect(felt.advance(compressionPath[index],
                             compressionPath[index + 1U],
-                            0.0002) ==
+                            0.0002F) ==
                    physical_piano::physics::hammer::StulovFeltError::None,
                "compression path advances felt memory");
     }
 
-    const auto separated = felt.evaluate(0.0);
+    const auto separated = felt.evaluate(0.0F);
     expect(static_cast<bool>(separated), "separated felt state evaluates");
     if (separated) {
         expectNear(separated.contactForceN, 0.0, 0.0,
@@ -364,7 +364,7 @@ void testStulovInvalidInputsAndMemoryReset() {
     configuration = makeFeltConfiguration();
     expect(felt.prepare(configuration) == StulovFeltError::None,
            "valid felt configuration is accepted after invalid configuration");
-    expect(felt.advance(0.2, 0.4, 0.001) == StulovFeltError::None,
+    expect(felt.advance(0.2F, 0.4F, 0.001F) == StulovFeltError::None,
            "felt memory can be excited");
     expect(felt.getMemoryState() > 0.0, "felt memory state becomes positive");
     felt.resetState();
@@ -372,9 +372,9 @@ void testStulovInvalidInputsAndMemoryReset() {
                "memory-only reset retains model configuration and clears z");
     expect(felt.isPrepared(), "memory-only reset leaves model prepared");
 
-    expect(felt.advance(-0.1, 0.1, 0.001) == StulovFeltError::InvalidCompression,
+    expect(felt.advance(-0.1F, 0.1F, 0.001F) == StulovFeltError::InvalidCompression,
            "negative normalized compression is rejected");
-    expect(felt.advance(0.1, 0.1, 0.0) == StulovFeltError::InvalidTimeStep,
+    expect(felt.advance(0.1F, 0.1F, 0.0F) == StulovFeltError::InvalidTimeStep,
            "zero time step is rejected");
     expect(felt.isFinite(), "invalid input does not poison felt memory");
 }
@@ -472,7 +472,7 @@ void testOneHammerCouplesThreeIndependentStrings() {
            "one shared crowned hammer prepares against three separate strings");
     expect(coupler.getStringCount() == 3U,
            "unison course retains three separate string states");
-    expect(coupler.trigger(0.15) == SharedHammerError::None,
+    expect(coupler.trigger(0.15F) == SharedHammerError::None,
            "one hammer strike starts the shared hammer state");
 
     bool observedContact = false;
@@ -605,9 +605,9 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
     expect(collapsedCoupler.usesEquivalentStringFastPath(),
            "collapsed private voice course retains the exact-equivalence fast path");
 
-    expect(diagnosticCoupler.trigger(0.15) == SharedHammerError::None &&
-               runtimeCoupler.trigger(0.15) == SharedHammerError::None &&
-               collapsedCoupler.trigger(0.15) == SharedHammerError::None,
+    expect(diagnosticCoupler.trigger(0.15F) == SharedHammerError::None &&
+               runtimeCoupler.trigger(0.15F) == SharedHammerError::None &&
+               collapsedCoupler.trigger(0.15F) == SharedHammerError::None,
            "both hammer instances receive identical initial strikes");
 
     for (int sampleIndex = 0;
@@ -865,7 +865,7 @@ void testSharedHammerRejectsInvalidConfiguration() {
                SharedHammerError::InvalidCrownRadius,
            "negative crown radius is rejected");
     auto invalidScales = fixture.compressionScalesM;
-    invalidScales[1] = 0.0;
+    invalidScales[1] = 0.0F;
     expect(coupler.prepare(
                0.01, fixture.crownRadiusM,
                std::span<const float>(invalidScales.data(), invalidScales.size()),
@@ -873,13 +873,13 @@ void testSharedHammerRejectsInvalidConfiguration() {
                SharedHammerError::InvalidCompressionScale,
            "a zero per-string compression scale is rejected");
 
-    expect(coupler.prepare(0.0, 0.001, stringSpan, feltSpan) ==
+    expect(coupler.prepare(0.0F, 0.001F, stringSpan, feltSpan) ==
                SharedHammerError::InvalidHammerMass,
            "zero hammer mass is rejected");
-    expect(coupler.prepare(0.01, 0.0, stringSpan, feltSpan) ==
+    expect(coupler.prepare(0.01F, 0.0F, stringSpan, feltSpan) ==
                SharedHammerError::InvalidCompressionScale,
            "zero compression scale is rejected");
-    expect(coupler.prepare(0.01, 0.001, stringSpan.first(2U), feltSpan) ==
+    expect(coupler.prepare(0.01F, 0.001F, stringSpan.first(2U), feltSpan) ==
                SharedHammerError::InvalidStringCount,
            "mismatched unison and felt counts are rejected");
 
@@ -893,7 +893,7 @@ void testSharedHammerRejectsInvalidConfiguration() {
                feltSpan.first(2U)) == SharedHammerError::InvalidStringPointer,
            "one string state cannot be counted twice in a unison course");
 
-    expect(coupler.prepare(0.01, 0.001, stringSpan, feltSpan) ==
+    expect(coupler.prepare(0.01F, 0.001F, stringSpan, feltSpan) ==
                SharedHammerError::None,
            "valid shared hammer configuration succeeds after invalid inputs");
     expect(coupler.trigger(0.0) == SharedHammerError::InvalidInitialVelocity,
