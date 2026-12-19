@@ -31,11 +31,11 @@ for ($run = 1; $run -le 3; $run++) {
     & $pluginTest 2>&1 | Tee-Object -FilePath $log
     if ($LASTEXITCODE -ne 0) { throw "Full plugin callback real-time test failed on run $run." }
 }
-\`\`\`
+```
 
 Running three independent repetitions helps expose timing variation from Windows scheduling and transient background work.
 
-5. Record the system and power configuration alongside the three logs:
+4. Record the system and power configuration alongside the three logs:
 
 ```powershell
 Get-CimInstance Win32_Processor |
