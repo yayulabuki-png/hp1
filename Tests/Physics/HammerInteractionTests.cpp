@@ -569,7 +569,7 @@ void testRuntimePathSkipsDiagnosticsWithoutChangingDynamics() {
                                    bool diagnostics,
                                    bool mirrorEquivalentStringStates) {
         return coupler.prepare(
-            0.010,
+            0.010F,
             fixture.crownRadiusM,
             std::span<const float>(
                 fixture.compressionScalesM.data(),
