@@ -257,8 +257,9 @@ float PianoVoiceEngine::processSample() noexcept {
                 if (!stringSample) {
                     failed = true;
                 } else {
-                    courseVelocity = stringSample.velocityMPerSecond *
-                        static_cast<float>(voice.stringCount);
+                    for (std::size_t i = 0U; i < voice.stringCount; ++i) {
+                        courseVelocity += stringSample.velocityMPerSecond;
+                    }
                 }
             } else {
                 for (std::size_t i = 0U; i < voice.stringCount; ++i) {
